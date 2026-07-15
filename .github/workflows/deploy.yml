@@ -7,7 +7,6 @@ on:
       - "backend/**"
       - "chatapi/**"
       - "docker-compose.prod.yml"
-      - "Caddyfile"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
     inputs:
@@ -15,7 +14,7 @@ on:
         description: "Which service to (re)deploy"
         type: choice
         default: all
-        options: [all, django, graph-api, caddy]
+        options: [all, django, graph-api]
 
 concurrency:
   group: deploy-paceup
@@ -28,7 +27,6 @@ jobs:
     outputs:
       django: ${{ steps.filter.outputs.django }}
       graph: ${{ steps.filter.outputs.graph }}
-      caddy: ${{ steps.filter.outputs.caddy }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -41,9 +39,6 @@ jobs:
             graph:
               - 'chatapi/**'
               - 'docker-compose.prod.yml'
-            caddy:
-              - 'Caddyfile'
-              - 'docker-compose.prod.yml'
 
   deploy:
     needs: changes
@@ -55,20 +50,19 @@ jobs:
           DISPATCH_SERVICE: ${{ github.event.inputs.service }}
           CH_DJANGO: ${{ needs.changes.outputs.django }}
           CH_GRAPH: ${{ needs.changes.outputs.graph }}
-          CH_CADDY: ${{ needs.changes.outputs.caddy }}
         with:
           host: ${{ secrets.HETZNER_HOST }}
           username: deploy
           key: ${{ secrets.HETZNER_SSH_KEY }}
           port: 22
           command_timeout: 20m
-          envs: DISPATCH_SERVICE,CH_DJANGO,CH_GRAPH,CH_CADDY
+          envs: DISPATCH_SERVICE,CH_DJANGO,CH_GRAPH
           script: |
             set -euo pipefail
             REPO=/home/deploy/paceup
-            # Run from the repo dir with a fixed project name so it reuses the
-            # existing caddy TLS volumes (paceup_caddy-data/-config) and reads
-            # .env.django / .env.graph / .env.caddy that live in the repo dir.
+            # Run from the repo dir with a fixed project name. Caddy now lives
+            # in the shared /home/deploy/infra stack (not managed here); django
+            # and graph-api join its shared-edge Docker network.
             cd "$REPO"
             COMPOSE="docker compose -p paceup -f docker-compose.prod.yml"
 
@@ -83,9 +77,8 @@ jobs:
             if [ -n "${DISPATCH_SERVICE:-}" ] && [ "${DISPATCH_SERVICE}" != "all" ]; then
               SERVICES="${DISPATCH_SERVICE}"
             elif [ "${DISPATCH_SERVICE:-}" = "all" ]; then
-              SERVICES="caddy django graph-api"
+              SERVICES="django graph-api"
             else
-              [ "${CH_CADDY}"  = "true" ] && SERVICES="$SERVICES caddy"
               [ "${CH_DJANGO}" = "true" ] && SERVICES="$SERVICES django"
               [ "${CH_GRAPH}"  = "true" ] && SERVICES="$SERVICES graph-api"
             fi
@@ -101,7 +94,7 @@ jobs:
             # (e.g. rebuilding graph-api would restart django too).
             $COMPOSE up -d --build --no-deps $SERVICES
 
-            # Health-check the app services (caddy has no healthcheck).
+            # Health-check the app services.
             for svc in $SERVICES; do
               case "$svc" in django) cname=paceup-django-1 ;; graph-api) cname=paceup-graph-api-1 ;; *) continue ;; esac
               echo "→ wait for $svc healthcheck"

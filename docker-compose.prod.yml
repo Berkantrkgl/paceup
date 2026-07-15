@@ -1,18 +1,4 @@
 services:
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-    env_file: .env.caddy
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
-    networks:
-      - paceup
-
   django:
     build:
       context: ./backend
@@ -20,11 +6,9 @@ services:
     restart: unless-stopped
     env_file: .env.django
     networks:
-      - paceup
+      - shared-edge
     expose:
       - "8000"
-    depends_on:
-      - caddy
 
   graph-api:
     build:
@@ -33,16 +17,12 @@ services:
     restart: unless-stopped
     env_file: .env.graph
     networks:
-      - paceup
+      - shared-edge
     expose:
       - "8001"
     depends_on:
       - django
 
 networks:
-  paceup:
-    driver: bridge
-
-volumes:
-  caddy-data:
-  caddy-config:
+  shared-edge:
+    external: true
