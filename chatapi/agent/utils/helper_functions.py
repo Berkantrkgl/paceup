@@ -37,7 +37,10 @@ def get_db_uri() -> str:
 # reserved for roles with the SUPERUSER attribute" ile ölüyor, mobilde spinner
 # dönüp boş mesaj kalıyordu. Artık uygulama ömrü boyunca sabit, küçük bir havuz
 # kullanıyoruz — chatapi'nin slot ayak izi öngörülebilir ve sınırlı.
-DB_POOL_MAX_SIZE = int(os.getenv("DB_POOL_MAX_SIZE", "3"))
+# DİKKAT: uvicorn --workers 2 ile çalışıyoruz, yani bu havuz process BAŞINA
+# kurulur. Gerçek tavan = workers * max_size. 15 slotluk bütçede 2*2=4 slot
+# chatapi'ye ayrılmış oluyor (Django ~3, QuitQOS ~3, Aiven rezervi ~3).
+DB_POOL_MAX_SIZE = int(os.getenv("DB_POOL_MAX_SIZE", "2"))
 DB_POOL_MIN_SIZE = int(os.getenv("DB_POOL_MIN_SIZE", "1"))
 
 _pool: Optional[AsyncConnectionPool] = None
