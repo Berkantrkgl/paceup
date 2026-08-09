@@ -80,8 +80,16 @@ WSGI_APPLICATION = 'paceupbackend.wsgi.application'
 # Verilmezse lokalde SQLite'a düşer.
 DATABASE_URL = os.getenv('DATABASE_URL')
 if DATABASE_URL:
+    # conn_max_age düşük tutuluyor: Aiven Developer planının connection limiti 15
+    # ve bu instance'ı chatapi (LangGraph checkpointer) ile paylaşıyoruz. Uzun
+    # ömürlü bağlantılar boşta dururken slot işgal edip chatapi'nin bağlantı
+    # açmasını engelliyordu ("remaining connection slots are reserved...").
     DATABASES = {
-        'default': dj_database_url.parse(DATABASE_URL, conn_max_age=600, conn_health_checks=True),
+        'default': dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=int(os.getenv('DB_CONN_MAX_AGE', '60')),
+            conn_health_checks=True,
+        ),
     }
 else:
     DATABASES = {
@@ -205,7 +213,9 @@ LOGGING = {
 # --- Django Q2 ---
 Q_CLUSTER = {
     'name': 'paceup',
-    'workers': 2,
+    # ORM broker olduğu için her worker kendi DB bağlantısını tutuyor.
+    # Aiven'ın 15 slotluk limitinde 1 worker yeterli (cron yükü düşük).
+    'workers': int(os.getenv('Q_WORKERS', '1')),
     'recycle': 500,
     'timeout': 60,
     'retry': 120,

@@ -10,6 +10,8 @@ import jwt
 from dotenv import load_dotenv
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
 
 logger = logging.getLogger(__name__)
 
@@ -20,13 +22,80 @@ logger = logging.getLogger(__name__)
 load_dotenv(".env", override=False)
 
 
-def get_checkpointer() -> AsyncPostgresSaver:
+def get_db_uri() -> str:
     db_uri = os.getenv("DB_URI") or os.getenv("DATABASE_URL")
     if not db_uri:
         raise RuntimeError(
             "DB_URI or DATABASE_URL environment variable is required"
         )
-    return AsyncPostgresSaver.from_conn_string(db_uri)
+    return db_uri
+
+
+# Aiven Developer planının connection limiti 15 ve bu instance Django + QuitQOS
+# ile paylaşılıyor. Eskiden her /chat-stream isteği from_conn_string ile YENİ bir
+# bağlantı açıyordu; slotlar dolunca istek "remaining connection slots are
+# reserved for roles with the SUPERUSER attribute" ile ölüyor, mobilde spinner
+# dönüp boş mesaj kalıyordu. Artık uygulama ömrü boyunca sabit, küçük bir havuz
+# kullanıyoruz — chatapi'nin slot ayak izi öngörülebilir ve sınırlı.
+DB_POOL_MAX_SIZE = int(os.getenv("DB_POOL_MAX_SIZE", "3"))
+DB_POOL_MIN_SIZE = int(os.getenv("DB_POOL_MIN_SIZE", "1"))
+
+_pool: Optional[AsyncConnectionPool] = None
+_checkpointer: Optional[AsyncPostgresSaver] = None
+
+
+async def init_checkpointer() -> AsyncPostgresSaver:
+    """Havuzu ve checkpointer'ı bir kez kurar (FastAPI startup'ta çağrılır).
+
+    setup() burada tek sefer çalışır — eskiden her istekte çalışıyordu ve
+    gereksiz DDL + gecikme üretiyordu.
+    """
+    global _pool, _checkpointer
+    if _checkpointer is not None:
+        return _checkpointer
+
+    _pool = AsyncConnectionPool(
+        conninfo=get_db_uri(),
+        min_size=DB_POOL_MIN_SIZE,
+        max_size=DB_POOL_MAX_SIZE,
+        timeout=float(os.getenv("DB_POOL_TIMEOUT", "20")),
+        max_idle=float(os.getenv("DB_POOL_MAX_IDLE", "300")),
+        # LangGraph'ın from_conn_string'iyle birebir aynı bağlantı ayarları —
+        # row_factory=dict_row şart, aksi halde checkpoint okumaları tuple döner.
+        kwargs={
+            "autocommit": True,
+            "prepare_threshold": 0,
+            "row_factory": dict_row,
+        },
+        open=False,
+    )
+    await _pool.open(wait=True, timeout=30)
+
+    _checkpointer = AsyncPostgresSaver(_pool)
+    await _checkpointer.setup()
+    logger.info(
+        "Checkpointer ready (pool min=%d max=%d)",
+        DB_POOL_MIN_SIZE,
+        DB_POOL_MAX_SIZE,
+    )
+    return _checkpointer
+
+
+def get_checkpointer() -> AsyncPostgresSaver:
+    """Startup'ta kurulmuş checkpointer'ı döndürür."""
+    if _checkpointer is None:
+        raise RuntimeError(
+            "Checkpointer not initialized — init_checkpointer() must run first"
+        )
+    return _checkpointer
+
+
+async def close_checkpointer() -> None:
+    global _pool, _checkpointer
+    _checkpointer = None
+    if _pool is not None:
+        await _pool.close()
+        _pool = None
 
 
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000/api").rstrip("/")

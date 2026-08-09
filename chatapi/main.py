@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import os
+from contextlib import asynccontextmanager
 from typing import Any, List
 
 import jwt
@@ -15,7 +16,12 @@ from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
 from agent.agent import build_workflow
-from agent.utils.helper_functions import format_tool_response, get_checkpointer
+from agent.utils.helper_functions import (
+    close_checkpointer,
+    close_http_client,
+    format_tool_response,
+    init_checkpointer,
+)
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -72,7 +78,35 @@ class StreamChatInput(BaseModel):
     refresh_token: str | None = None
 
 
-app = FastAPI(title="PaceUp Graph API", version="1.0.0")
+# Derlenmiş graph — startup'ta bir kez kurulur. Eskiden her istekte
+# build_workflow() + compile() çalışıyordu; hem gereksiz iş hem de her seferinde
+# yeni DB bağlantısı demekti.
+_graph = None
+
+
+def get_graph():
+    if _graph is None:
+        raise RuntimeError("Graph not initialized")
+    return _graph
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global _graph
+    checkpointer = await init_checkpointer()
+    _graph = build_workflow().compile(
+        checkpointer=checkpointer,
+        interrupt_before=["ui_tools"],
+    )
+    logger.info("Graph compiled and ready")
+    try:
+        yield
+    finally:
+        await close_checkpointer()
+        await close_http_client()
+
+
+app = FastAPI(title="PaceUp Graph API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -182,199 +216,193 @@ async def stream_chat(
     }
 
     async def event_generator():
-        async with get_checkpointer() as cp:
-            await cp.setup()
-            workflow = build_workflow()
-            graph = workflow.compile(
-                checkpointer=cp,
-                interrupt_before=["ui_tools"],
-            )
+        graph = get_graph()
 
-            try:
-                last_msg = inp.messages[-1]
-                role = last_msg.get("role", "user")
-                inputs = None
+        try:
+            last_msg = inp.messages[-1]
+            role = last_msg.get("role", "user")
+            inputs = None
 
-                if role == "tool":
-                    logger.info("Tool response received: thread=%s", inp.thread_id)
-                    content_raw = last_msg["content"]
-                    tool_name = last_msg.get("tool_name", "")
-                    content_str = format_tool_response(tool_name, content_raw)
+            if role == "tool":
+                logger.info("Tool response received: thread=%s", inp.thread_id)
+                content_raw = last_msg["content"]
+                tool_name = last_msg.get("tool_name", "")
+                content_str = format_tool_response(tool_name, content_raw)
 
-                    state = await graph.aget_state(config)
-                    tid = last_msg.get("tool_call_id")
+                state = await graph.aget_state(config)
+                tid = last_msg.get("tool_call_id")
 
-                    msgs = state.values.get("messages", [])
-                    already_handled = any(
-                        isinstance(m, ToolMessage) and m.tool_call_id == tid
-                        for m in msgs
+                msgs = state.values.get("messages", [])
+                already_handled = any(
+                    isinstance(m, ToolMessage) and m.tool_call_id == tid
+                    for m in msgs
+                )
+                if not already_handled:
+                    msg = ToolMessage(content=content_str, tool_call_id=tid)
+                    await graph.aupdate_state(
+                        config,
+                        {"messages": [msg]},
+                        as_node="ui_tools",
                     )
-                    if not already_handled:
-                        msg = ToolMessage(content=content_str, tool_call_id=tid)
-                        await graph.aupdate_state(
-                            config,
-                            {"messages": [msg]},
-                            as_node="ui_tools",
-                        )
-                    inputs = None
-                else:
-                    logger.info("User message received: thread=%s", inp.thread_id)
+                inputs = None
+            else:
+                logger.info("User message received: thread=%s", inp.thread_id)
 
-                    # Kullanıcı, açık bir UI tool widget'ını doldurmadan düz
-                    # mesaj gönderdiyse state'te cevapsız tool_use kalır.
-                    # Anthropic her tool_use'un hemen ardından tool_result
-                    # bekler — aksi halde ValidationException. Cevapsız tool
-                    # çağrılarına "iptal edildi" ToolMessage'ı ekleyip history'yi
-                    # tutarlı hale getiriyoruz.
-                    state = await graph.aget_state(config)
-                    state_msgs = state.values.get("messages", [])
-                    answered_ids = {
-                        m.tool_call_id
-                        for m in state_msgs
-                        if isinstance(m, ToolMessage)
-                    }
-                    pending_tool_calls = []
-                    for m in state_msgs:
-                        for tc in getattr(m, "tool_calls", None) or []:
-                            tc_id = tc.get("id") if isinstance(tc, dict) else None
-                            if tc_id and tc_id not in answered_ids:
-                                pending_tool_calls.append(tc_id)
+                # Kullanıcı, açık bir UI tool widget'ını doldurmadan düz
+                # mesaj gönderdiyse state'te cevapsız tool_use kalır.
+                # Anthropic her tool_use'un hemen ardından tool_result
+                # bekler — aksi halde ValidationException. Cevapsız tool
+                # çağrılarına "iptal edildi" ToolMessage'ı ekleyip history'yi
+                # tutarlı hale getiriyoruz.
+                state = await graph.aget_state(config)
+                state_msgs = state.values.get("messages", [])
+                answered_ids = {
+                    m.tool_call_id
+                    for m in state_msgs
+                    if isinstance(m, ToolMessage)
+                }
+                pending_tool_calls = []
+                for m in state_msgs:
+                    for tc in getattr(m, "tool_calls", None) or []:
+                        tc_id = tc.get("id") if isinstance(tc, dict) else None
+                        if tc_id and tc_id not in answered_ids:
+                            pending_tool_calls.append(tc_id)
 
-                    if pending_tool_calls:
-                        logger.warning(
-                            "Cancelling %d unanswered tool call(s) before user "
-                            "message: thread=%s ids=%s",
-                            len(pending_tool_calls),
-                            inp.thread_id,
-                            pending_tool_calls,
+                if pending_tool_calls:
+                    logger.warning(
+                        "Cancelling %d unanswered tool call(s) before user "
+                        "message: thread=%s ids=%s",
+                        len(pending_tool_calls),
+                        inp.thread_id,
+                        pending_tool_calls,
+                    )
+                    cancel_msgs = [
+                        ToolMessage(
+                            content="Kullanıcı bu adımı atladı ve sohbete "
+                            "düz mesajla devam etti.",
+                            tool_call_id=tc_id,
                         )
-                        cancel_msgs = [
-                            ToolMessage(
-                                content="Kullanıcı bu adımı atladı ve sohbete "
-                                "düz mesajla devam etti.",
-                                tool_call_id=tc_id,
+                        for tc_id in pending_tool_calls
+                    ]
+                    await graph.aupdate_state(
+                        config,
+                        {"messages": cancel_msgs},
+                        as_node="ui_tools",
+                    )
+
+                user_text = extract_text_content(last_msg["content"])
+                inputs = {"messages": [HumanMessage(content=user_text)]}
+
+            async for chunk in graph.astream_events(
+                inputs, config=config, version="v1"
+            ):
+                if await req.is_disconnected():
+                    break
+
+                kind = chunk["event"]
+
+                if kind == "on_chat_model_stream":
+                    data_chunk = chunk["data"]["chunk"]
+                    langgraph_node = chunk["metadata"]["langgraph_node"]
+
+                    if langgraph_node == "agent":
+                        content = ""
+                        if hasattr(data_chunk, "content"):
+                            content = data_chunk.content
+                        elif isinstance(data_chunk, dict):
+                            content = data_chunk.get("content", "")
+
+                        if isinstance(content, list):
+                            content = "".join(
+                                c.get("text", "")
+                                for c in content
+                                if isinstance(c, dict)
                             )
-                            for tc_id in pending_tool_calls
-                        ]
-                        await graph.aupdate_state(
-                            config,
-                            {"messages": cancel_msgs},
-                            as_node="ui_tools",
+
+                        if content:
+                            yield {
+                                "event": "token",
+                                "data": json.dumps(
+                                    {"content": content}, ensure_ascii=False
+                                ),
+                            }
+
+                elif kind == "on_chat_model_end":
+                    output = chunk["data"]["output"]
+                    tool_calls = extract_tool_calls_safe(output)
+
+                    usage_metadata = extract_usage_metadata(output)
+                    if usage_metadata:
+                        usage = normalize_usage(usage_metadata)
+                        logger.info(
+                            "token_usage input=%d output=%d total=%d",
+                            usage["input_tokens"],
+                            usage["output_tokens"],
+                            usage["total_tokens"],
+                        )
+                        yield {
+                            "event": "token_usage",
+                            "data": json.dumps(usage),
+                        }
+                    else:
+                        logger.debug(
+                            "usage_metadata not found for output type=%s",
+                            type(output).__name__,
                         )
 
-                    user_text = extract_text_content(last_msg["content"])
-                    inputs = {"messages": [HumanMessage(content=user_text)]}
+                    for tc in tool_calls:
+                        raw_name = (
+                            tc.get("name")
+                            if isinstance(tc, dict)
+                            else getattr(tc, "name", "")
+                        )
+                        t_id = (
+                            tc.get("id")
+                            if isinstance(tc, dict)
+                            else getattr(tc, "id", "")
+                        )
+                        t_args = (
+                            tc.get("args")
+                            if isinstance(tc, dict)
+                            else getattr(tc, "args", {})
+                        )
 
-                async for chunk in graph.astream_events(
-                    inputs, config=config, version="v1"
-                ):
-                    if await req.is_disconnected():
-                        break
+                        t_name_lower = (raw_name or "").lower()
 
-                    kind = chunk["event"]
-
-                    if kind == "on_chat_model_stream":
-                        data_chunk = chunk["data"]["chunk"]
-                        langgraph_node = chunk["metadata"]["langgraph_node"]
-
-                        if langgraph_node == "agent":
-                            content = ""
-                            if hasattr(data_chunk, "content"):
-                                content = data_chunk.content
-                            elif isinstance(data_chunk, dict):
-                                content = data_chunk.get("content", "")
-
-                            if isinstance(content, list):
-                                content = "".join(
-                                    c.get("text", "")
-                                    for c in content
-                                    if isinstance(c, dict)
-                                )
-
-                            if content:
-                                yield {
-                                    "event": "token",
-                                    "data": json.dumps(
-                                        {"content": content}, ensure_ascii=False
-                                    ),
-                                }
-
-                    elif kind == "on_chat_model_end":
-                        output = chunk["data"]["output"]
-                        tool_calls = extract_tool_calls_safe(output)
-
-                        usage_metadata = extract_usage_metadata(output)
-                        if usage_metadata:
-                            usage = normalize_usage(usage_metadata)
+                        if t_name_lower in ALLOWED_UI_TOOLS:
+                            logger.info("UI tool invoked: %s", t_name_lower)
+                            yield {
+                                "event": "ask_user",
+                                "data": json.dumps(
+                                    {
+                                        "name": t_name_lower,
+                                        "id": t_id,
+                                        "input": t_args,
+                                    }
+                                ),
+                            }
+                        elif t_name_lower in NOTIFIABLE_BACKEND_TOOLS:
                             logger.info(
-                                "token_usage input=%d output=%d total=%d",
-                                usage["input_tokens"],
-                                usage["output_tokens"],
-                                usage["total_tokens"],
+                                "Backend tool invoked: %s", t_name_lower
                             )
                             yield {
-                                "event": "token_usage",
-                                "data": json.dumps(usage),
+                                "event": "tool_use_notification",
+                                "data": json.dumps(
+                                    {
+                                        "name": t_name_lower,
+                                        "message": "Antrenman programın oluşturuluyor...",
+                                        "id": t_id,
+                                    }
+                                ),
                             }
-                        else:
-                            logger.debug(
-                                "usage_metadata not found for output type=%s",
-                                type(output).__name__,
-                            )
 
-                        for tc in tool_calls:
-                            raw_name = (
-                                tc.get("name")
-                                if isinstance(tc, dict)
-                                else getattr(tc, "name", "")
-                            )
-                            t_id = (
-                                tc.get("id")
-                                if isinstance(tc, dict)
-                                else getattr(tc, "id", "")
-                            )
-                            t_args = (
-                                tc.get("args")
-                                if isinstance(tc, dict)
-                                else getattr(tc, "args", {})
-                            )
+            yield {"event": "status", "data": json.dumps({"status": "finished"})}
 
-                            t_name_lower = (raw_name or "").lower()
-
-                            if t_name_lower in ALLOWED_UI_TOOLS:
-                                logger.info("UI tool invoked: %s", t_name_lower)
-                                yield {
-                                    "event": "ask_user",
-                                    "data": json.dumps(
-                                        {
-                                            "name": t_name_lower,
-                                            "id": t_id,
-                                            "input": t_args,
-                                        }
-                                    ),
-                                }
-                            elif t_name_lower in NOTIFIABLE_BACKEND_TOOLS:
-                                logger.info(
-                                    "Backend tool invoked: %s", t_name_lower
-                                )
-                                yield {
-                                    "event": "tool_use_notification",
-                                    "data": json.dumps(
-                                        {
-                                            "name": t_name_lower,
-                                            "message": "Antrenman programın oluşturuluyor...",
-                                            "id": t_id,
-                                        }
-                                    ),
-                                }
-
-                yield {"event": "status", "data": json.dumps({"status": "finished"})}
-
-            except asyncio.CancelledError:
-                raise
-            except Exception as e:
-                logger.exception("Stream error: thread=%s", inp.thread_id)
-                yield {"event": "error", "data": json.dumps({"content": str(e)})}
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logger.exception("Stream error: thread=%s", inp.thread_id)
+            yield {"event": "error", "data": json.dumps({"content": str(e)})}
 
     return EventSourceResponse(event_generator())
 
