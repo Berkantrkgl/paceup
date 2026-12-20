@@ -1,6 +1,7 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
 import React, { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { Animated, Platform } from "react-native";
 
 import { useTheme } from "@/theme/ThemeContext";
@@ -41,6 +42,7 @@ const AnimatedTabIcon = ({
 
 export default function TabLayout() {
   const { colors } = useTheme();
+  const { t } = useTranslation();
 
   return (
     <Tabs
@@ -69,7 +71,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="(home)"
         options={{
-          title: "Ana Sayfa",
+          title: t("tabs.home"),
           tabBarIcon: ({ color, focused }) => (
             <AnimatedTabIcon focused={focused}>
               <Ionicons
@@ -84,7 +86,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="calendar"
         options={{
-          title: "Takvim",
+          title: t("tabs.calendar"),
           tabBarIcon: ({ color, focused }) => (
             <AnimatedTabIcon focused={focused}>
               <Ionicons
@@ -99,7 +101,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="plans"
         options={{
-          title: "Planlama",
+          title: t("tabs.plans"),
           tabBarIcon: ({ color, focused }) => (
             <AnimatedTabIcon focused={focused}>
               <Ionicons
@@ -114,7 +116,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: "Profil",
+          title: t("tabs.profile"),
           tabBarIcon: ({ color, focused }) => (
             <AnimatedTabIcon focused={focused}>
               <MaterialCommunityIcons

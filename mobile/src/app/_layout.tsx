@@ -1,3 +1,5 @@
+// i18n en başta: ilk render'dan önce dil hazır olsun
+import "@/i18n";
 import { ThemeProvider, useTheme } from "@/theme/ThemeContext";
 import { AuthContext, AuthProvider } from "@/utils/authContext";
 import { setupNotificationResponseListener } from "@/utils/notifications";

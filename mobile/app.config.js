@@ -67,6 +67,19 @@ module.exports = {
     },
     plugins: [
       "expo-router",
+      // Google Sign-In'in AppCheckCore bağımlılığı modül tanımı olmayan bu iki pod'a
+      // dayanıyor; modular headers olmadan pod install static library'de patlıyor.
+      [
+        "expo-build-properties",
+        {
+          ios: {
+            extraPods: [
+              { name: "GoogleUtilities", modular_headers: true },
+              { name: "RecaptchaInterop", modular_headers: true },
+            ],
+          },
+        },
+      ],
       "expo-localization",
       "expo-apple-authentication",
       [
