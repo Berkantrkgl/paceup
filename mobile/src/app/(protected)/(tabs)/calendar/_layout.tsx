@@ -2,8 +2,8 @@ import { useTheme } from "@/theme/ThemeContext";
 import { Stack } from "expo-router";
 import React from "react";
 
-const _layout = () => {
-  const { colors } = useTheme();
+const CalendarLayout = () => {
+  const { colors, theme } = useTheme();
   return (
     <Stack
       screenOptions={{
@@ -29,11 +29,16 @@ const _layout = () => {
         name="workout-detail"
         options={{
           headerShown: false,
-          presentation: "modal",
+          // İçeriği kadar yükselen sheet; uzun içerik ve büyük yazıda tam boya çekilip kayar
+          presentation: "formSheet",
+          sheetAllowedDetents: [0.75, 1],
+          sheetGrabberVisible: true,
+          sheetCornerRadius: theme.radius.xl,
+          contentStyle: { backgroundColor: colors.background },
         }}
       />
     </Stack>
   );
 };
 
-export default _layout;
+export default CalendarLayout;

@@ -300,7 +300,38 @@ export const layout = {
   minTouch: 44,
   /** Ekran kenar boşluğu */
   screenPadding: space.lg,
+  /** Gün işareti (hafta şeridi ve takvim ızgarası) */
+  dayMark: 26,
+  /** Gün kutusunun köşesindeki ✓ / ✕ rozeti */
+  dayBadge: 16,
+  /** Haftalık km grafiğinde en uzun çubuk */
+  volumeBar: 80,
+  /** Satır içi yuvarlak kontrol (ay oku, sheet kapatma) — dokunma alanı hitSlop ile 44'e tamamlanır */
+  roundControl: 36,
 } as const;
+
+/**
+ * Saydamlık adımları — bir rengin soluk zemini için `withAlpha(renk, opacity.tint)`.
+ * Renk dizesine elle hex alfa eklenmez (eski ekranlarda kalan "+ '26'" kalıbının yerine).
+ */
+export const opacity = {
+  /** Tip renginin gün kutusu / rozet zemini */
+  tint: 0.15,
+  /** Tip etiketi zemini */
+  tag: 0.18,
+  /** Kart üstündeki renk yıkaması (gradyanın başı) */
+  wash: 0.2,
+  /** Tamamlanan günün soluklaşan kenarı */
+  muted: 0.6,
+} as const;
+
+/** "#RRGGBB" + 0–1 → "#RRGGBBAA". */
+export function withAlpha(hex: string, alpha: number): string {
+  const a = Math.round(Math.min(1, Math.max(0, alpha)) * 255)
+    .toString(16)
+    .padStart(2, "0");
+  return `${hex.slice(0, 7)}${a}`;
+}
 
 const scales = { space, radius, type, motion, layout };
 

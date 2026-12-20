@@ -91,7 +91,14 @@ export function WeekStrip({
   );
 }
 
-function DayMark({ day, celebrate }: { day: StripDay; celebrate: boolean }) {
+/** Gün işareti — Ana Sayfa şeridi ve takvim ızgarası aynı işareti kullanır. */
+export function DayMark({
+  day,
+  celebrate = false,
+}: {
+  day: StripDay;
+  celebrate?: boolean;
+}) {
   const styles = useThemedStyles(makeStyles);
   const { colors, theme } = useTheme();
   const type = day.workout?.workout_type;
@@ -168,9 +175,9 @@ const makeStyles = (t: Theme) =>
     dayToday: { borderColor: t.colors.text.primary },
     weekday: { fontWeight: "700" },
     mark: {
-      width: 26,
-      height: 26,
-      borderRadius: 13,
+      width: t.layout.dayMark,
+      height: t.layout.dayMark,
+      borderRadius: t.radius.pill,
       alignItems: "center",
       justifyContent: "center",
     },

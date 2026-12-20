@@ -36,11 +36,11 @@ type TourStep = {
 
 const STEPS: TourStep[] = [
   {
-    text: "Antrenmanlarını türüne göre\ntakvim üzerinden görüntüleyebilirsin.",
+    text: "Her gün koşunun türüyle renklenir.\nBir güne dokun, altta ne koşacağını gör.",
     target: "calendar",
   },
   {
-    text: "Antrenmanların burada listelenecek.\nKaydırarak detaylarına bakabilirsin.",
+    text: "Planının şekli burada: her çubuk bir hafta.\nBir haftaya dokun, takvim oraya gitsin.",
     target: "slider",
   },
 ];

@@ -1,1074 +1,563 @@
-import { Ionicons } from "@expo/vector-icons";
+// Antrenman detayı (sayfa sheet'i): tip, başlık, üç rakam, not; tamamla ("Nasıldı?"),
+// geri al, düzenle, sil. Ana Sayfa'nın gün kartıyla aynı dil. Yön sözleşmesi .impeccable/surfaces/ altında.
+
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useContext, useEffect, useState } from "react";
+import { SymbolView } from "expo-symbols";
+import React, { useCallback, useContext, useEffect, useState } from "react";
+import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useTranslation } from "react-i18next";
+
 import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
-
-import { API_URL } from "@/constants/Config";
-import { useTheme } from "@/theme/ThemeContext";
-import { useThemedStyles } from "@/theme/useThemedStyles";
-import type { Theme, ThemeColors } from "@/theme/tokens";
-import { AuthContext } from "@/utils/authContext";
+  EditWorkoutSheet,
+  type EditPayload,
+} from "@/components/calendar/EditWorkoutSheet";
+import {
+  CompleteSheet,
+  type CompletePayload,
+} from "@/components/home/CompleteSheet";
+import { AppText } from "@/components/ui/AppText";
+import { Button } from "@/components/ui/Button";
 import { PaceSpinner } from "@/components/ui/PaceSpinner";
+import { WorkoutTypeTag } from "@/components/ui/WorkoutTypeMark";
+import { API_URL } from "@/constants/Config";
+import { intlLocale } from "@/i18n";
+import {
+  displayStatus,
+  formatPace,
+  fromDateKey,
+  toDateKey,
+  type Workout,
+} from "@/lib/workouts";
+import { useTheme } from "@/theme/ThemeContext";
+import { opacity, withAlpha, type Theme } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/useThemedStyles";
+import { AuthContext } from "@/utils/authContext";
 
-// --- DATE HELPER ---
-const getLocalDateString = (date: Date = new Date()) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
+type Load = "loading" | "ready" | "error";
 
-// --- WORKOUT THEME ---
-// Dark ve light için ayrı paletler — calendar/index.tsx ile aynı mantık.
-type WorkoutType = "easy" | "tempo" | "interval" | "long";
-
-const WORKOUT_META: Record<
-  WorkoutType,
-  { icon: string; name: string; colorDark: string; colorLight: string }
-> = {
-  tempo: {
-    icon: "speedometer",
-    name: "Tempo",
-    colorDark: "#FF4501",
-    colorLight: "#E23E00",
-  },
-  easy: {
-    icon: "leaf",
-    name: "Hafif",
-    colorDark: "#4ECDC4",
-    colorLight: "#0E9B8F",
-  },
-  interval: {
-    icon: "flash",
-    name: "İnterval",
-    colorDark: "#FFD93D",
-    colorLight: "#B8860B",
-  },
-  long: {
-    icon: "infinite",
-    name: "Uzun Koşu",
-    colorDark: "#A569BD",
-    colorLight: "#7B3F96",
-  },
-};
-
-const getTheme = (type: string, c: ThemeColors, isDark: boolean) => {
-  const meta = WORKOUT_META[type as WorkoutType];
-  if (!meta) {
-    return {
-      icon: "fitness",
-      color: c.accent,
-      name: "Koşu",
-    };
-  }
-  return {
-    icon: meta.icon,
-    name: meta.name,
-    color: isDark ? meta.colorDark : meta.colorLight,
-  };
-};
-
-const WorkoutDetail = () => {
-  const { getValidToken, refreshUserData } = useContext(AuthContext);
-  const { colors, isDark } = useTheme();
+export default function WorkoutDetail() {
+  const { t } = useTranslation();
+  const { colors, theme } = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const { workoutId } = useLocalSearchParams();
-  const todayStr = getLocalDateString();
+  const { getValidToken, refreshUserData } = useContext(AuthContext);
+  // canReschedule: Takvim bu antrenmanın sunucunun taşıyacağı kaçan zincirde olduğunu söyler
+  const { workoutId, canReschedule } = useLocalSearchParams<{
+    workoutId: string;
+    canReschedule?: string;
+  }>();
+  const todayKey = toDateKey(new Date());
 
-  // FEELINGS token'lardan beslenir → hook içinde.
-  const FEELINGS: Record<
-    string,
-    { icon: string; color: string; text: string }
-  > = {
-    excellent: { icon: "star", color: colors.warning, text: "Mükemmel" },
-    good: { icon: "happy", color: colors.success, text: "İyi" },
-    okay: { icon: "thumbs-up", color: colors.secondary, text: "Orta" },
-    hard: { icon: "water", color: colors.danger, text: "Zor" },
-    very_hard: { icon: "skull", color: "#D32F2F", text: "Çok Zor" },
-  };
+  const [workout, setWorkout] = useState<Workout | null>(null);
+  const [load, setLoad] = useState<Load>("loading");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [completeOpen, setCompleteOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
 
-  const [workout, setWorkout] = useState<any>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isProcessing, setIsProcessing] = useState(false);
-
-  // Edit state
-  const [isEditing, setIsEditing] = useState(false);
-  const [editValues, setEditValues] = useState({
-    title: "",
-    workout_type: "easy",
-    planned_duration: "",
-    planned_distance: "",
-    description: "",
-  });
-
-  // --- FETCH ---
-  const fetchWorkout = async () => {
-    const validToken = await getValidToken();
-    if (!validToken || !workoutId) return;
-    try {
-      const res = await fetch(`${API_URL}/workouts/${workoutId}/`, {
-        headers: { Authorization: `Bearer ${validToken}` },
+  const api = useCallback(
+    async (path: string, init: RequestInit = {}) => {
+      const token = await getValidToken();
+      if (!token) throw new Error("no token");
+      const res = await fetch(`${API_URL}${path}`, {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          ...(init.headers ?? {}),
+        },
       });
-      if (res.ok) {
-        const data = await res.json();
-        setWorkout(data);
-        setEditValues({
-          title: data.title,
-          workout_type: data.workout_type,
-          planned_duration: String(data.planned_duration || 0),
-          planned_distance: String(data.planned_distance || 0),
-          description: data.description || "",
-        });
-      } else {
-        Alert.alert("Hata", "Antrenman detayları alınamadı.");
-        router.back();
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res;
+    },
+    [getValidToken],
+  );
+
+  const fetchWorkout = useCallback(async () => {
+    if (!workoutId) return;
+    try {
+      const res = await api(`/workouts/${workoutId}/`);
+      setWorkout(await res.json());
+      setLoad("ready");
     } catch {
-      Alert.alert("Hata", "Bağlantı hatası.");
-    } finally {
-      setIsLoading(false);
+      setLoad((prev) => (prev === "ready" ? prev : "error"));
     }
-  };
+  }, [api, workoutId]);
 
   useEffect(() => {
     fetchWorkout();
-  }, [workoutId]);
+  }, [fetchWorkout]);
 
-  // --- SAVE EDIT ---
-  const handleSave = async () => {
-    setIsProcessing(true);
-    const validToken = await getValidToken();
+  // --- Aksiyonlar ---
+  const submitResult = async (p: CompletePayload) => {
+    if (!workout) return;
+    // Geçmiş bir günü sonradan işaretlerken sonuç o güne yazılır (seri ve haftalık km doğru kalsın)
+    const at =
+      workout.scheduled_date < todayKey
+        ? (() => {
+            const d = fromDateKey(workout.scheduled_date);
+            d.setHours(12);
+            return d;
+          })()
+        : new Date();
+    await api(`/results/`, {
+      method: "POST",
+      body: JSON.stringify({
+        workout: workout.id,
+        actual_distance: p.distanceKm,
+        actual_duration: p.durationMin,
+        feeling: p.feeling,
+        user_notes: p.note,
+        completed_at: at.toISOString(),
+      }),
+    });
+    setCompleteOpen(false);
+    await Promise.all([fetchWorkout(), refreshUserData()]);
+  };
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
     try {
-      const res = await fetch(`${API_URL}/workouts/${workoutId}/`, {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${validToken}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          title: editValues.title,
-          workout_type: editValues.workout_type,
-          planned_duration: parseInt(editValues.planned_duration) || 0,
-          planned_distance: parseFloat(editValues.planned_distance) || 0,
-          description: editValues.description,
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setWorkout(data);
-        setIsEditing(false);
-      } else {
-        Alert.alert("Hata", "Güncelleme başarısız.");
-      }
+      await fn();
     } catch {
-      Alert.alert("Hata", "Bağlantı hatası.");
+      setError(t("detail.actionError"));
     } finally {
-      setIsProcessing(false);
+      setBusy(false);
     }
   };
 
-  // --- COMPLETE ---
-  const handleComplete = () => {
-    if (workout.scheduled_date > todayStr) {
-      Alert.alert(
-        "Henüz Erken",
-        "Gelecek tarihli bir antrenmanı şimdiden tamamlayamazsın.",
-      );
-      return;
-    }
-
-    Alert.alert("Antrenmanı Tamamla", "Tamamlandı olarak işaretlensin mi?", [
-      { text: "İptal", style: "cancel" },
+  const undo = () =>
+    Alert.alert(t("detail.undoTitle"), t("detail.undoBody"), [
+      { text: t("common.cancel"), style: "cancel" },
       {
-        text: "Tamamla",
-        onPress: async () => {
-          setIsProcessing(true);
-          const validToken = await getValidToken();
-          try {
-            await fetch(`${API_URL}/workouts/${workoutId}/`, {
+        text: t("detail.undo"),
+        style: "destructive",
+        onPress: () =>
+          run(async () => {
+            if (!workout?.result) return;
+            await api(`/results/${workout.result.id}/`, { method: "DELETE" });
+            await api(`/workouts/${workout.id}/`, {
               method: "PATCH",
-              headers: {
-                Authorization: `Bearer ${validToken}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({ status: "completed" }),
-            });
-
-            await fetch(`${API_URL}/results/`, {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${validToken}`,
-                "Content-Type": "application/json",
-              },
               body: JSON.stringify({
-                workout: workoutId,
-                actual_date: workout.scheduled_date,
-                actual_duration: workout.planned_duration || 30,
-                actual_distance: workout.planned_distance || 5.0,
-                feeling: "normal",
+                status: "scheduled",
+                is_completed: false,
               }),
             });
-
-            await refreshUserData();
-            fetchWorkout();
-          } catch {
-            Alert.alert("Hata", "İşlem başarısız.");
-          } finally {
-            setIsProcessing(false);
-          }
-        },
+            await Promise.all([fetchWorkout(), refreshUserData()]);
+          }),
       },
     ]);
-  };
 
-  // --- UNDO ---
-  const handleUndo = () => {
-    if (!workout.result) return;
-
-    Alert.alert(
-      "Geri Al",
-      "Tamamlanmamış olarak işaretlensin mi? Sonuç verisi silinecek.",
-      [
-        { text: "Vazgeç", style: "cancel" },
-        {
-          text: "Geri Al",
-          style: "destructive",
-          onPress: async () => {
-            setIsProcessing(true);
-            const validToken = await getValidToken();
-            try {
-              await fetch(`${API_URL}/results/${workout.result.id}/`, {
-                method: "DELETE",
-                headers: { Authorization: `Bearer ${validToken}` },
-              });
-              await fetch(`${API_URL}/workouts/${workoutId}/`, {
-                method: "PATCH",
-                headers: {
-                  Authorization: `Bearer ${validToken}`,
-                  "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                  status: "scheduled",
-                  is_completed: false,
-                }),
-              });
-              await refreshUserData();
-              fetchWorkout();
-            } catch {
-              Alert.alert("Hata", "Geri alma başarısız.");
-            } finally {
-              setIsProcessing(false);
-            }
-          },
-        },
-      ],
-    );
-  };
-
-  // --- DELETE ---
-  const handleDelete = () => {
-    Alert.alert("Antrenmanı Sil", "Bu işlem geri alınamaz.", [
-      { text: "İptal", style: "cancel" },
+  const remove = () =>
+    Alert.alert(t("detail.deleteTitle"), t("detail.deleteBody"), [
+      { text: t("common.cancel"), style: "cancel" },
       {
-        text: "Sil",
+        text: t("detail.delete"),
         style: "destructive",
-        onPress: async () => {
-          const validToken = await getValidToken();
-          try {
-            await fetch(`${API_URL}/workouts/${workoutId}/`, {
-              method: "DELETE",
-              headers: { Authorization: `Bearer ${validToken}` },
-            });
+        onPress: () =>
+          run(async () => {
+            if (!workout) return;
+            await api(`/workouts/${workout.id}/`, { method: "DELETE" });
             await refreshUserData();
             router.back();
-          } catch {
-            Alert.alert("Hata", "Silinemedi.");
-          }
-        },
+          }),
       },
     ]);
+
+  const saveEdit = async (p: EditPayload) => {
+    if (!workout) return;
+    const res = await api(`/workouts/${workout.id}/`, {
+      method: "PATCH",
+      body: JSON.stringify(p),
+    });
+    setWorkout(await res.json());
+    setEditOpen(false);
   };
 
-  // --- LOADING ---
-  if (isLoading) {
+  // --- Görünüm ---
+  if (load !== "ready" || !workout) {
     return (
-      <View style={[styles.container, styles.centered]}>
-        <PaceSpinner size="large" color={colors.accent} />
+      <View style={[styles.screen, styles.center]}>
+        {load === "loading" ? (
+          <PaceSpinner size="large" color={colors.accent} />
+        ) : (
+          <View style={styles.errorBlock}>
+            <AppText
+              variant="body"
+              color={colors.text.secondary}
+              style={styles.centerText}
+            >
+              {t("detail.loadError")}
+            </AppText>
+            <Button
+              label={t("common.retry")}
+              kind="secondary"
+              onPress={fetchWorkout}
+            />
+          </View>
+        )}
       </View>
     );
   }
 
-  if (!workout) return null;
-
-  const theme = getTheme(
-    isEditing ? editValues.workout_type : workout.workout_type,
-    colors,
-    isDark,
-  );
-  const isCompleted = workout.status === "completed";
-  const isMissed = workout.status === "missed";
-  const isFuture = workout.scheduled_date > todayStr;
+  const status = displayStatus(workout, todayKey);
+  const done = status === "completed";
+  const missed = status === "missed" || status === "skipped";
+  const isFuture = workout.scheduled_date > todayKey;
+  const isToday = workout.scheduled_date === todayKey;
+  const type = workout.workout_type;
   const result = workout.result;
+  const num = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 1 });
 
-  const dateObj = new Date(workout.scheduled_date);
-  const dayName = dateObj.toLocaleDateString("tr-TR", { weekday: "long" });
-  const dayNum = dateObj.getDate();
-  const monthYear = dateObj.toLocaleDateString("tr-TR", {
+  const km = done && result ? result.actual_distance : workout.planned_distance;
+  const mins =
+    done && result ? result.actual_duration : workout.planned_duration;
+  const pace = formatPace(
+    done && result ? result.actual_pace_seconds : workout.target_pace_seconds,
+  );
+  const dateLabel = new Intl.DateTimeFormat(intlLocale(), {
+    weekday: "long",
+    day: "numeric",
     month: "long",
-    year: "numeric",
-  });
+  }).format(fromDateKey(workout.scheduled_date));
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={styles.container}
-    >
-      {/* Background gradient — full bleed behind modal */}
+    <View style={styles.screen}>
+      {/* Tip rengi sayfanın üstünü yıkar, aşağıda zemine karışır */}
       <LinearGradient
         colors={[
-          theme.color + (isDark ? "30" : "70"),
-          colors.background,
+          withAlpha(colors.workout[type], opacity.wash),
           colors.background,
         ]}
-        locations={[0, 0.35, 1]}
+        locations={[0, 0.45]}
         style={StyleSheet.absoluteFill}
+        pointerEvents="none"
       />
 
       <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={styles.body}
         showsVerticalScrollIndicator={false}
       >
-        {/* ========== MODAL HANDLE ========== */}
-        <View style={styles.handleRow}>
-          <View style={styles.handle} />
-        </View>
-
-        {/* ========== HERO ========== */}
-        <View style={styles.heroSection}>
-          {/* Icon + Status + Edit */}
-          <View style={styles.heroTopRow}>
-            <View
-              style={[
-                styles.heroIconCircle,
-                { backgroundColor: theme.color + "20" },
-              ]}
+        <View style={styles.bar}>
+          <Pressable
+            onPress={() => router.back()}
+            accessibilityRole="button"
+            accessibilityLabel={t("detail.close")}
+            hitSlop={(theme.layout.minTouch - theme.layout.roundControl) / 2}
+            style={({ pressed }) => [
+              styles.close,
+              pressed && styles.closePressed,
+            ]}
+          >
+            <SymbolView
+              name="xmark"
+              size={14}
+              tintColor={colors.text.primary}
+              weight="bold"
+            />
+          </Pressable>
+          {!done ? (
+            <Pressable
+              onPress={() => setEditOpen(true)}
+              accessibilityRole="button"
+              hitSlop={12}
             >
-              <Ionicons
-                name={theme.icon as any}
-                size={28}
-                color={theme.color}
-              />
-            </View>
-
-            <View style={styles.heroTopRight}>
-              {isCompleted && (
-                <View
-                  style={[
-                    styles.statusChip,
-                    { backgroundColor: colors.success + "20" },
-                  ]}
-                >
-                  <Ionicons
-                    name="checkmark-circle"
-                    size={14}
-                    color={colors.success}
-                  />
-                  <Text
-                    style={[styles.statusChipText, { color: colors.success }]}
-                  >
-                    Tamamlandı
-                  </Text>
-                </View>
-              )}
-              {isMissed && (
-                <View
-                  style={[
-                    styles.statusChip,
-                    { backgroundColor: colors.danger + "20" },
-                  ]}
-                >
-                  <Ionicons
-                    name="close-circle"
-                    size={14}
-                    color={colors.danger}
-                  />
-                  <Text
-                    style={[styles.statusChipText, { color: colors.danger }]}
-                  >
-                    Kaçırıldı
-                  </Text>
-                </View>
-              )}
-              {!isCompleted && !isMissed && (
-                <View
-                  style={[
-                    styles.statusChip,
-                    { backgroundColor: theme.color + "20" },
-                  ]}
-                >
-                  <Ionicons name="time" size={14} color={theme.color} />
-                  <Text style={[styles.statusChipText, { color: theme.color }]}>
-                    Planlandı
-                  </Text>
-                </View>
-              )}
-
-              {!isCompleted && !isMissed && !isEditing && (
-                <Pressable
-                  style={styles.editIconButton}
-                  onPress={() => setIsEditing(true)}
-                >
-                  <Ionicons
-                    name="pencil"
-                    size={16}
-                    color={colors.text.secondary}
-                  />
-                </Pressable>
-              )}
-            </View>
-          </View>
-
-          {/* Type label */}
-          <Text style={[styles.heroTypeLabel, { color: theme.color }]}>
-            {theme.name}
-          </Text>
-
-          {/* Title */}
-          {isEditing ? (
-            <TextInput
-              value={editValues.title}
-              onChangeText={(t) => setEditValues({ ...editValues, title: t })}
-              style={styles.heroTitleInput}
-              placeholderTextColor={colors.text.secondary}
-            />
-          ) : (
-            <Text style={styles.heroTitle}>{workout.title}</Text>
-          )}
-
-          {/* Date */}
-          <View style={styles.heroDateRow}>
-            <Ionicons
-              name="calendar-outline"
-              size={15}
-              color={colors.text.secondary}
-            />
-            <Text style={styles.heroDateText}>
-              {dayNum} {monthYear}, {dayName}
-            </Text>
-          </View>
+              <AppText variant="body" color={colors.accent}>
+                {t("detail.edit")}
+              </AppText>
+            </Pressable>
+          ) : null}
         </View>
 
-        {/* ========== STATS ========== */}
-        <View style={styles.statsRow}>
-          <View style={[styles.statCard, isEditing && styles.statCardEditing]}>
-            <Ionicons name="timer-outline" size={20} color={theme.color} />
-            {isEditing ? (
-              <TextInput
-                value={editValues.planned_duration}
-                onChangeText={(t) =>
-                  setEditValues({ ...editValues, planned_duration: t })
-                }
-                keyboardType="numeric"
-                style={[styles.statValueInput, { color: theme.color }]}
-                placeholder="0"
-                placeholderTextColor={colors.text.secondary}
+        <View style={styles.head}>
+          <View style={styles.tagRow}>
+            <WorkoutTypeTag type={type} />
+            {done ? (
+              <StatusBadge
+                symbol="checkmark.circle.fill"
+                color={colors.success}
+                label={t("status.completed")}
               />
-            ) : (
-              <Text style={[styles.statValue, { color: theme.color }]}>
-                {workout.planned_duration || "-"}
-              </Text>
-            )}
-            <Text style={styles.statLabel}>dakika</Text>
-          </View>
-
-          <View style={[styles.statCard, isEditing && styles.statCardEditing]}>
-            <Ionicons name="navigate-outline" size={20} color={theme.color} />
-            {isEditing ? (
-              <TextInput
-                value={editValues.planned_distance}
-                onChangeText={(t) =>
-                  setEditValues({ ...editValues, planned_distance: t })
-                }
-                keyboardType="numeric"
-                style={[styles.statValueInput, { color: theme.color }]}
-                placeholder="0"
-                placeholderTextColor={colors.text.secondary}
+            ) : missed ? (
+              <StatusBadge
+                symbol="xmark.circle.fill"
+                color={colors.danger}
+                label={t(`status.${status}`)}
               />
-            ) : (
-              <Text style={[styles.statValue, { color: theme.color }]}>
-                {workout.planned_distance || "-"}
-              </Text>
-            )}
-            <Text style={styles.statLabel}>km</Text>
+            ) : null}
           </View>
-
-          <View style={styles.statCard}>
-            <Ionicons
-              name="speedometer-outline"
-              size={20}
-              color={theme.color}
-            />
-            <Text style={[styles.statValue, { color: theme.color }]}>
-              {isEditing ? "-" : workout.pace_display || "-"}
-            </Text>
-            <Text style={styles.statLabel}>dk/km</Text>
-          </View>
+          <AppText variant="largeTitle" accessibilityRole="header">
+            {workout.title}
+          </AppText>
+          <AppText variant="subhead" color={colors.text.onTint}>
+            {(isToday ? `${t("home.today")} · ` : "") +
+              dateLabel.charAt(0).toLocaleUpperCase(intlLocale()) +
+              dateLabel.slice(1)}
+          </AppText>
         </View>
 
-        {/* ========== TYPE SELECTOR (edit) ========== */}
-        {isEditing && (
-          <View style={styles.section}>
-            <Text style={styles.sectionLabel}>Antrenman Türü</Text>
-            <View style={styles.typeGrid}>
-              {(Object.keys(WORKOUT_META) as WorkoutType[]).map((type) => {
-                const meta = WORKOUT_META[type];
-                const tColor = isDark ? meta.colorDark : meta.colorLight;
-                const selected = editValues.workout_type === type;
-                return (
-                  <Pressable
-                    key={type}
-                    onPress={() =>
-                      setEditValues({ ...editValues, workout_type: type })
-                    }
-                    style={[
-                      styles.typeChip,
-                      {
-                        borderColor: tColor,
-                        backgroundColor: selected ? tColor : "transparent",
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name={meta.icon as any}
-                      size={16}
-                      color={selected ? colors.text.inverse : tColor}
-                    />
-                    <Text
-                      style={[
-                        styles.typeChipText,
-                        { color: selected ? colors.text.inverse : tColor },
-                      ]}
-                    >
-                      {meta.name}
-                    </Text>
-                  </Pressable>
-                );
+        <View style={styles.nums}>
+          <Stat
+            value={km ? num.format(km) : "–"}
+            unit={t("common.km")}
+            label={t("home.distance")}
+          />
+          <Stat
+            value={mins ? String(mins) : "–"}
+            unit={t("common.min")}
+            label={t("home.duration")}
+          />
+          {pace ? <Stat value={pace} label={t("home.pace")} /> : null}
+        </View>
+
+        {done && result ? (
+          <View style={styles.resultLines}>
+            <AppText variant="subhead" color={colors.text.onTint}>
+              {t("detail.planned", {
+                km: num.format(workout.planned_distance),
+                min: workout.planned_duration,
               })}
-            </View>
+            </AppText>
+            <AppText variant="subhead">
+              {t("home.felt", { feeling: t(`feeling.${result.feeling}`) })}
+              {result.user_notes ? ` · ${result.user_notes}` : ""}
+            </AppText>
           </View>
-        )}
+        ) : null}
 
-        {/* ========== PERFORMANCE ========== */}
-        {isCompleted && result && !isEditing && (
-          <View style={styles.section}>
-            <Text style={styles.sectionLabel}>Performans</Text>
-            <View style={styles.resultCard}>
-              <View style={styles.resultGrid}>
-                <View style={styles.resultItem}>
-                  <Text style={styles.resultItemValue}>
-                    {result.actual_distance}
-                  </Text>
-                  <Text style={styles.resultItemLabel}>km</Text>
-                </View>
-                <View style={styles.resultDivider} />
-                <View style={styles.resultItem}>
-                  <Text style={styles.resultItemValue}>
-                    {result.actual_duration}
-                  </Text>
-                  <Text style={styles.resultItemLabel}>dk</Text>
-                </View>
-                <View style={styles.resultDivider} />
-                <View style={styles.resultItem}>
-                  <Text style={styles.resultItemValue}>
-                    {result.calories_burned || "-"}
-                  </Text>
-                  <Text style={styles.resultItemLabel}>kcal</Text>
-                </View>
-              </View>
-
-              {result.feeling && FEELINGS[result.feeling] && (
-                <View style={styles.feelingRow}>
-                  <Ionicons
-                    name={FEELINGS[result.feeling].icon as any}
-                    size={16}
-                    color={FEELINGS[result.feeling].color}
-                  />
-                  <Text
-                    style={[
-                      styles.feelingText,
-                      { color: FEELINGS[result.feeling].color },
-                    ]}
-                  >
-                    {FEELINGS[result.feeling].text}
-                  </Text>
-                </View>
-              )}
-            </View>
-          </View>
-        )}
-
-        {/* ========== NOTES ========== */}
         <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Notlar</Text>
-          <View style={styles.notesCard}>
-            {isEditing ? (
-              <TextInput
-                value={editValues.description}
-                onChangeText={(t) =>
-                  setEditValues({ ...editValues, description: t })
-                }
-                style={styles.notesInput}
-                multiline
-                placeholder="Notlarını buraya yaz..."
-                placeholderTextColor={colors.text.secondary}
-              />
-            ) : (
-              <Text style={styles.notesText}>
-                {workout.description || "Henüz not eklenmedi."}
-              </Text>
-            )}
+          <AppText
+            variant="footnote"
+            color={colors.text.onTint}
+            style={styles.sectionLabel}
+          >
+            {t("detail.note")}
+          </AppText>
+          <View style={styles.noteCard}>
+            <AppText
+              variant="body"
+              color={
+                workout.description
+                  ? colors.text.primary
+                  : colors.text.secondary
+              }
+            >
+              {workout.description || t("detail.noNote")}
+            </AppText>
           </View>
         </View>
 
-        {/* ========== ACTIONS ========== */}
+        {error ? (
+          <AppText
+            variant="subhead"
+            color={colors.danger}
+            accessibilityLiveRegion="polite"
+          >
+            {error}
+          </AppText>
+        ) : null}
+
         <View style={styles.actions}>
-          {isEditing ? (
-            <View style={styles.editActions}>
-              <Pressable
-                style={styles.cancelButton}
-                onPress={() => {
-                  setIsEditing(false);
-                  setEditValues({
-                    title: workout.title,
-                    workout_type: workout.workout_type,
-                    planned_duration: String(workout.planned_duration || 0),
-                    planned_distance: String(workout.planned_distance || 0),
-                    description: workout.description || "",
-                  });
-                }}
-              >
-                <Text style={styles.cancelButtonText}>Vazgeç</Text>
-              </Pressable>
-              <Pressable
-                style={styles.saveButton}
-                onPress={handleSave}
-                disabled={isProcessing}
-              >
-                {isProcessing ? (
-                  <PaceSpinner color={colors.text.inverse} size="small" />
-                ) : (
-                  <Text style={styles.saveButtonText}>Kaydet</Text>
-                )}
-              </Pressable>
+          {done ? (
+            <Button
+              label={t("detail.undo")}
+              icon="arrow.uturn.backward"
+              kind="secondary"
+              onPress={undo}
+              loading={busy}
+            />
+          ) : isFuture ? (
+            <View style={styles.hint}>
+              <SymbolView
+                name="clock"
+                size={15}
+                tintColor={colors.text.secondary}
+              />
+              <AppText variant="subhead" color={colors.text.secondary}>
+                {t("detail.futureHint")}
+              </AppText>
             </View>
           ) : (
-            <>
-              {!isCompleted && (
-                <Pressable
-                  style={[
-                    styles.primaryAction,
-                    isFuture && styles.primaryActionDisabled,
-                  ]}
-                  onPress={handleComplete}
-                  disabled={isProcessing}
-                >
-                  <Ionicons
-                    name={
-                      isFuture ? "time-outline" : "checkmark-circle-outline"
-                    }
-                    size={22}
-                    color={colors.text.inverse}
-                  />
-                  <Text style={styles.primaryActionText}>
-                    {isFuture ? "Günü Bekleniyor" : "Antrenmanı Tamamla"}
-                  </Text>
-                </Pressable>
-              )}
-
-              {isCompleted && (
-                <Pressable
-                  style={styles.undoAction}
-                  onPress={handleUndo}
-                  disabled={isProcessing}
-                >
-                  <Ionicons
-                    name="arrow-undo-outline"
-                    size={20}
-                    color={colors.success}
-                  />
-                  <Text style={styles.undoActionText}>Geri Al</Text>
-                </Pressable>
-              )}
-
-              <Pressable
-                style={styles.deleteAction}
-                onPress={handleDelete}
-                disabled={isProcessing}
-              >
-                <Ionicons
-                  name="trash-outline"
-                  size={18}
-                  color={colors.danger}
-                />
-                <Text style={styles.deleteActionText}>Antrenmanı Sil</Text>
-              </Pressable>
-            </>
+            <Button
+              label={t("home.complete")}
+              icon="checkmark"
+              onPress={() => setCompleteOpen(true)}
+              loading={busy}
+            />
           )}
+
+          {missed && canReschedule === "1" ? (
+            <Button
+              label={t("calendar.reschedule")}
+              icon="calendar.badge.clock"
+              kind="secondary"
+              onPress={() =>
+                // Takvime dönülür; erteleme sheet'ini orası açar (tek erteleme akışı)
+                router.navigate({
+                  pathname: "/(protected)/(tabs)/calendar",
+                  params: { reschedule: String(Date.now()) },
+                })
+              }
+            />
+          ) : null}
+
+          <Pressable
+            onPress={remove}
+            disabled={busy}
+            accessibilityRole="button"
+            hitSlop={8}
+            style={({ pressed }) => [styles.delete, pressed && styles.dim]}
+          >
+            <SymbolView name="trash" size={14} tintColor={colors.danger} />
+            <AppText variant="subhead" color={colors.danger}>
+              {t("detail.delete")}
+            </AppText>
+          </Pressable>
         </View>
-
-        <View style={{ height: 50 }} />
       </ScrollView>
-    </KeyboardAvoidingView>
+
+      <CompleteSheet
+        workout={workout}
+        visible={completeOpen}
+        onClose={() => setCompleteOpen(false)}
+        onSubmit={submitResult}
+      />
+      <EditWorkoutSheet
+        workout={workout}
+        visible={editOpen}
+        onClose={() => setEditOpen(false)}
+        onSave={saveEdit}
+      />
+    </View>
   );
-};
+}
 
-export default WorkoutDetail;
+function Stat({
+  value,
+  unit,
+  label,
+}: {
+  value: string;
+  unit?: string;
+  label: string;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  const { colors } = useTheme();
+  return (
+    <View accessible accessibilityLabel={`${label}: ${value} ${unit ?? ""}`}>
+      <AppText
+        variant="title1"
+        style={styles.statValue}
+        maxFontSizeMultiplier={1.5}
+      >
+        {value}
+        {unit ? (
+          <AppText
+            variant="subhead"
+            color={colors.text.onTint}
+            style={styles.statUnit}
+          >
+            {` ${unit}`}
+          </AppText>
+        ) : null}
+      </AppText>
+      <AppText variant="footnote" color={colors.text.onTint}>
+        {label}
+      </AppText>
+    </View>
+  );
+}
 
-const makeStyles = (t: Theme) => {
-  const c = t.colors;
-  return {
-    container: { flex: 1, backgroundColor: c.background },
-    centered: {
-      justifyContent: "center" as const,
-      alignItems: "center" as const,
-    },
-    scrollView: { flex: 1 },
-    scrollContent: { paddingBottom: 20 },
+function StatusBadge({
+  symbol,
+  color,
+  label,
+}: {
+  symbol: "checkmark.circle.fill" | "xmark.circle.fill";
+  color: string;
+  label: string;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  return (
+    <View style={styles.badge}>
+      <SymbolView name={symbol} size={14} tintColor={color} />
+      <AppText variant="footnote" color={color} style={styles.badgeText}>
+        {label}
+      </AppText>
+    </View>
+  );
+}
 
-    // ===== HANDLE =====
-    handleRow: {
-      alignItems: "center" as const,
-      paddingTop: 10,
-      paddingBottom: 6,
+const makeStyles = (t: Theme) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: t.colors.background },
+    center: { alignItems: "center", justifyContent: "center" },
+    centerText: { textAlign: "center" },
+    errorBlock: { gap: t.space.md, padding: t.space.xl, alignSelf: "stretch" },
+    bar: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      marginBottom: -t.space.sm,
     },
-    handle: {
-      width: 36,
-      height: 5,
-      borderRadius: 3,
-      backgroundColor: c.border,
+    close: {
+      width: t.layout.roundControl,
+      height: t.layout.roundControl,
+      borderRadius: t.radius.pill,
+      backgroundColor: t.colors.surfaceVariant,
+      alignItems: "center",
+      justifyContent: "center",
     },
-
-    // ===== HERO =====
-    heroSection: {
-      paddingTop: 12,
-      paddingHorizontal: 24,
-      paddingBottom: 24,
+    closePressed: { backgroundColor: t.colors.borderStrong },
+    body: {
+      padding: t.layout.screenPadding,
+      paddingTop: t.space.xl,
+      gap: t.space.xl,
+      paddingBottom: t.space.xxxl,
     },
-    heroTopRow: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "space-between" as const,
-      marginBottom: 16,
+    head: { gap: t.space.sm },
+    tagRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: t.space.sm,
+      marginBottom: t.space.xs,
     },
-    heroTopRight: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 8,
+    badge: { flexDirection: "row", alignItems: "center", gap: t.space.xs },
+    badgeText: { fontWeight: "600" },
+    nums: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      columnGap: t.space.xl,
+      rowGap: t.space.md,
     },
-    heroIconCircle: {
-      width: 52,
-      height: 52,
-      borderRadius: 14,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
+    statValue: { fontWeight: "800", fontVariant: ["tabular-nums"] },
+    statUnit: { fontWeight: "600" },
+    resultLines: { gap: t.space.xs, marginTop: -t.space.sm },
+    section: { gap: t.space.sm },
+    sectionLabel: { fontWeight: "600", paddingHorizontal: t.space.lg },
+    noteCard: {
+      backgroundColor: t.colors.surface,
+      borderRadius: t.radius.lg,
+      padding: t.space.lg,
     },
-    statusChip: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 5,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      borderRadius: 20,
+    actions: { gap: t.space.lg, marginTop: t.space.sm },
+    hint: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: t.space.sm,
+      paddingVertical: t.space.md,
     },
-    statusChipText: {
-      fontSize: 12,
-      fontWeight: "700" as const,
+    delete: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      alignSelf: "center",
+      gap: t.space.xs,
+      minHeight: t.layout.minTouch,
+      paddingHorizontal: t.space.lg,
     },
-    heroTypeLabel: {
-      fontSize: 13,
-      fontWeight: "700" as const,
-      textTransform: "uppercase" as const,
-      letterSpacing: 1.5,
-      marginBottom: 6,
-    },
-    heroTitle: {
-      fontSize: 26,
-      fontWeight: "900" as const,
-      color: c.text.primary,
-      marginBottom: 10,
-      letterSpacing: -0.3,
-    },
-    heroTitleInput: {
-      fontSize: 22,
-      fontWeight: "800" as const,
-      color: c.text.primary,
-      borderBottomWidth: 1.5,
-      borderBottomColor: c.accent,
-      paddingVertical: 6,
-      marginBottom: 10,
-    },
-    heroDateRow: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 6,
-    },
-    heroDateText: {
-      color: c.text.secondary,
-      fontSize: 14,
-      fontWeight: "500" as const,
-    },
-    editIconButton: {
-      width: 36,
-      height: 36,
-      borderRadius: 10,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.border,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-    },
-
-    // ===== STATS =====
-    statsRow: {
-      flexDirection: "row" as const,
-      gap: 10,
-      paddingHorizontal: 20,
-      marginBottom: 24,
-    },
-    statCard: {
-      flex: 1,
-      backgroundColor: c.surface,
-      borderRadius: 16,
-      padding: 16,
-      alignItems: "center" as const,
-      borderWidth: 1,
-      borderColor: c.border,
-      gap: 6,
-    },
-    statCardEditing: {
-      borderColor: c.accent + "60",
-      backgroundColor: c.surfaceVariant,
-    },
-    statValue: {
-      fontSize: 22,
-      fontWeight: "900" as const,
-    },
-    statValueInput: {
-      fontSize: 22,
-      fontWeight: "900" as const,
-      textAlign: "center" as const,
-      borderBottomWidth: 1,
-      borderBottomColor: c.text.secondary,
-      minWidth: 40,
-      paddingVertical: 2,
-    },
-    statLabel: {
-      color: c.text.secondary,
-      fontSize: 11,
-      fontWeight: "600" as const,
-      textTransform: "uppercase" as const,
-    },
-
-    // ===== SECTIONS =====
-    section: {
-      paddingHorizontal: 20,
-      marginBottom: 24,
-    },
-    sectionLabel: {
-      color: c.text.secondary,
-      fontSize: 13,
-      fontWeight: "700" as const,
-      textTransform: "uppercase" as const,
-      letterSpacing: 0.5,
-      marginBottom: 10,
-      marginLeft: 4,
-    },
-
-    // ===== TYPE SELECTOR =====
-    typeGrid: {
-      flexDirection: "row" as const,
-      flexWrap: "wrap" as const,
-      gap: 10,
-    },
-    typeChip: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      borderRadius: 12,
-      borderWidth: 1.5,
-      gap: 6,
-    },
-    typeChipText: {
-      fontSize: 13,
-      fontWeight: "700" as const,
-    },
-
-    // ===== RESULT =====
-    resultCard: {
-      backgroundColor: c.surface,
-      borderRadius: 16,
-      padding: 20,
-      borderWidth: 1,
-      borderColor: c.success + "40",
-      gap: 16,
-    },
-    resultGrid: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-    },
-    resultItem: {
-      flex: 1,
-      alignItems: "center" as const,
-      gap: 2,
-    },
-    resultDivider: {
-      width: 1,
-      height: 28,
-      backgroundColor: c.border,
-    },
-    resultItemValue: {
-      color: c.text.primary,
-      fontSize: 20,
-      fontWeight: "800" as const,
-    },
-    resultItemLabel: {
-      color: c.text.secondary,
-      fontSize: 11,
-      fontWeight: "600" as const,
-      textTransform: "uppercase" as const,
-    },
-    feelingRow: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-      gap: 6,
-      paddingTop: 4,
-      borderTopWidth: 1,
-      borderTopColor: c.border,
-    },
-    feelingText: {
-      fontSize: 14,
-      fontWeight: "700" as const,
-    },
-
-    // ===== NOTES =====
-    notesCard: {
-      backgroundColor: c.surface,
-      borderRadius: 16,
-      padding: 18,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    notesText: {
-      color: c.text.secondary,
-      fontSize: 14,
-      lineHeight: 22,
-    },
-    notesInput: {
-      color: c.text.primary,
-      fontSize: 14,
-      lineHeight: 22,
-      minHeight: 80,
-      textAlignVertical: "top" as const,
-    },
-
-    // ===== ACTIONS =====
-    actions: {
-      paddingHorizontal: 20,
-      gap: 12,
-      marginTop: 4,
-    },
-    primaryAction: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-      backgroundColor: c.accent,
-      paddingVertical: 16,
-      borderRadius: 14,
-      gap: 8,
-    },
-    primaryActionDisabled: {
-      backgroundColor: c.border,
-    },
-    primaryActionText: {
-      color: c.text.inverse,
-      fontSize: 16,
-      fontWeight: "700" as const,
-    },
-    undoAction: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-      paddingVertical: 14,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: c.success + "50",
-      backgroundColor: c.surface,
-      gap: 8,
-    },
-    undoActionText: {
-      color: c.success,
-      fontSize: 15,
-      fontWeight: "700" as const,
-    },
-    deleteAction: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-      paddingVertical: 14,
-      borderRadius: 14,
-      gap: 6,
-    },
-    deleteActionText: {
-      color: c.danger,
-      fontSize: 14,
-      fontWeight: "600" as const,
-    },
-
-    // ===== EDIT ACTIONS =====
-    editActions: {
-      flexDirection: "row" as const,
-      gap: 12,
-    },
-    cancelButton: {
-      flex: 1,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-      paddingVertical: 16,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    cancelButtonText: {
-      color: c.text.secondary,
-      fontSize: 15,
-      fontWeight: "700" as const,
-    },
-    saveButton: {
-      flex: 1,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-      paddingVertical: 16,
-      borderRadius: 14,
-      backgroundColor: c.accent,
-    },
-    saveButtonText: {
-      color: c.text.inverse,
-      fontSize: 15,
-      fontWeight: "700" as const,
-    },
-  } as const;
-};
+    dim: { opacity: opacity.muted },
+  });
