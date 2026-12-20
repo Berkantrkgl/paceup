@@ -317,7 +317,10 @@ def social_sign_in(email, first_name, last_name):
     if created:
         user.set_unusable_password()
         user.save(update_fields=["password"])
-    elif user.has_usable_password():
+    elif user.has_usable_password() and not user.is_staff:
+        # Staff/admin hesapları kayıt formuyla oluşamaz (createsuperuser/admin);
+        # sahibi uygulamaya aynı e-postayla Google'la girince admin şifresi
+        # iptal olmasın.
         user.set_unusable_password()
         user.revoke_tokens()
         user.save(update_fields=["password", "tokens_valid_after"])

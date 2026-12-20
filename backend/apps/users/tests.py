@@ -209,6 +209,15 @@ class SocialTakeoverTests(APITestCase):
         self.client.credentials()
         self.assertEqual(self.client.post("/api/token/refresh/", {"refresh": res.data["refresh"]}, format="json").status_code, 200)
 
+    def test_admin_password_survives_social_sign_in(self):
+        admin = make_user("owner@example.com")
+        admin.is_staff = admin.is_superuser = True
+        admin.save()
+        self.assertEqual(self.google("owner@example.com").status_code, 200)
+        admin.refresh_from_db()
+        self.assertTrue(admin.check_password("pw-123456"))
+        self.assertIsNone(admin.tokens_valid_after)
+
     def test_social_only_account_is_left_alone(self):
         self.google("social@example.com")
         user = User.objects.get(email="social@example.com")
