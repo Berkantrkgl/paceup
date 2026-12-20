@@ -174,9 +174,10 @@ export function setupNotificationResponseListener(
   Notifications.getLastNotificationResponseAsync()
     .then((response) => {
       if (!response) return;
-      const data = response.notification.request.content.data as
-        | Record<string, unknown>
-        | null;
+      const data = response.notification.request.content.data as Record<
+        string,
+        unknown
+      > | null;
       // Router'ın mount olmasını bekle — _layout ilk frame'de henüz hazır değil
       setTimeout(() => routeFromNotificationData(data), 300);
     })
@@ -187,9 +188,10 @@ export function setupNotificationResponseListener(
   // Warm-start: app açık veya background'dayken bildirime tıklama
   const subscription = Notifications.addNotificationResponseReceivedListener(
     (response) => {
-      const data = response.notification.request.content.data as
-        | Record<string, unknown>
-        | null;
+      const data = response.notification.request.content.data as Record<
+        string,
+        unknown
+      > | null;
       routeFromNotificationData(data);
     },
   );

@@ -264,10 +264,17 @@ export default function PremiumScreen() {
           {FEATURES.map((f, i) => (
             <View
               key={f.text}
-              style={[styles.featureRow, i === FEATURES.length - 1 && { marginBottom: 0 }]}
+              style={[
+                styles.featureRow,
+                i === FEATURES.length - 1 && { marginBottom: 0 },
+              ]}
             >
               <View style={styles.featureIconWrap}>
-                <Ionicons name={f.icon as any} size={16} color={colors.accent} />
+                <Ionicons
+                  name={f.icon as any}
+                  size={16}
+                  color={colors.accent}
+                />
               </View>
               <Text style={styles.featureText}>{f.text}</Text>
               <Ionicons name="checkmark" size={16} color={colors.success} />
@@ -318,7 +325,12 @@ export default function PremiumScreen() {
                     </View>
                   )}
 
-                  <View style={[styles.planIconWrap, isSelected && styles.planIconWrapSelected]}>
+                  <View
+                    style={[
+                      styles.planIconWrap,
+                      isSelected && styles.planIconWrapSelected,
+                    ]}
+                  >
                     <Ionicons
                       name={plan.icon}
                       size={18}
@@ -326,22 +338,42 @@ export default function PremiumScreen() {
                     />
                   </View>
 
-                  <Text style={[styles.planLabel, isSelected && styles.planLabelSelected]}>
+                  <Text
+                    style={[
+                      styles.planLabel,
+                      isSelected && styles.planLabelSelected,
+                    ]}
+                  >
                     {plan.label}
                   </Text>
 
                   <View style={styles.planPriceRow}>
-                    <Text style={[styles.planPrice, isSelected && styles.planPriceSelected]}>
+                    <Text
+                      style={[
+                        styles.planPrice,
+                        isSelected && styles.planPriceSelected,
+                      ]}
+                    >
                       {priceFor(plan.id)}
                     </Text>
                     <Text style={styles.planPeriod}>{plan.period}</Text>
                   </View>
 
-                  <Text style={[styles.planNote, isSelected && { color: colors.accent }]}>
+                  <Text
+                    style={[
+                      styles.planNote,
+                      isSelected && { color: colors.accent },
+                    ]}
+                  >
                     {plan.priceNote}
                   </Text>
 
-                  <View style={[styles.radioOuter, isSelected && styles.radioOuterSelected]}>
+                  <View
+                    style={[
+                      styles.radioOuter,
+                      isSelected && styles.radioOuterSelected,
+                    ]}
+                  >
                     {isSelected && <View style={styles.radioInner} />}
                   </View>
                 </TouchableOpacity>
@@ -359,16 +391,18 @@ export default function PremiumScreen() {
             },
           ]}
           onPress={handlePurchase}
-          disabled={
-            loading || success || packagesLoading || !!packagesError
-          }
+          disabled={loading || success || packagesLoading || !!packagesError}
           activeOpacity={0.85}
         >
           {loading ? (
             <ActivityIndicator color={colors.text.inverse} />
           ) : success ? (
             <View style={styles.ctaBtnInner}>
-              <Ionicons name="checkmark-circle" size={20} color={colors.text.inverse} />
+              <Ionicons
+                name="checkmark-circle"
+                size={20}
+                color={colors.text.inverse}
+              />
               <Text style={styles.ctaBtnText}>Premium Aktif!</Text>
             </View>
           ) : (

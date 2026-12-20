@@ -119,11 +119,7 @@ export default function TabLayout() {
           title: t("tabs.profile"),
           tabBarIcon: ({ color, focused }) => (
             <AnimatedTabIcon focused={focused}>
-              <MaterialCommunityIcons
-                name="run-fast"
-                size={26}
-                color={color}
-              />
+              <MaterialCommunityIcons name="run-fast" size={26} color={color} />
             </AnimatedTabIcon>
           ),
         }}

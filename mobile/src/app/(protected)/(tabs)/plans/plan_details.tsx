@@ -17,7 +17,10 @@ import {
   View,
 } from "react-native";
 
-if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
+if (
+  Platform.OS === "android" &&
+  UIManager.setLayoutAnimationEnabledExperimental
+) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
@@ -47,8 +50,25 @@ const getStatusUI = (workout: any, c: ThemeColors) => {
 const formatDate = (dateStr: string) => {
   const d = new Date(dateStr + "T00:00:00");
   const day = d.getDate();
-  const months = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
-  return { day, month: months[d.getMonth()], weekday: DAYS_SHORT[d.getDay() === 0 ? 6 : d.getDay() - 1] };
+  const months = [
+    "Oca",
+    "Şub",
+    "Mar",
+    "Nis",
+    "May",
+    "Haz",
+    "Tem",
+    "Ağu",
+    "Eyl",
+    "Eki",
+    "Kas",
+    "Ara",
+  ];
+  return {
+    day,
+    month: months[d.getMonth()],
+    weekday: DAYS_SHORT[d.getDay() === 0 ? 6 : d.getDay() - 1],
+  };
 };
 
 const formatShortDate = (dateStr: string) => {
@@ -121,9 +141,13 @@ const PlanDetailsScreen = () => {
   const nextWorkoutId = useMemo(() => {
     if (!plan?.workouts) return null;
     const sorted = [...plan.workouts].sort(
-      (a: any, b: any) => new Date(a.scheduled_date).getTime() - new Date(b.scheduled_date).getTime()
+      (a: any, b: any) =>
+        new Date(a.scheduled_date).getTime() -
+        new Date(b.scheduled_date).getTime(),
     );
-    const next = sorted.find((w: any) => !w.is_completed && w.status !== "missed");
+    const next = sorted.find(
+      (w: any) => !w.is_completed && w.status !== "missed",
+    );
     return next?.id ?? null;
   }, [plan]);
 
@@ -140,9 +164,13 @@ const PlanDetailsScreen = () => {
   const progress = plan.progress_percent ?? 0;
   const currentWeek = plan.current_week_calculated ?? 0;
   const workouts = plan.workouts || [];
-  const totalKm = Math.round(
-    workouts.reduce((sum: number, w: any) => sum + (w.planned_distance || 0), 0) * 10
-  ) / 10;
+  const totalKm =
+    Math.round(
+      workouts.reduce(
+        (sum: number, w: any) => sum + (w.planned_distance || 0),
+        0,
+      ) * 10,
+    ) / 10;
   const completed = plan.completed_workouts_count || 0;
   const total = plan.total_workouts_count || 0;
 
@@ -155,27 +183,37 @@ const PlanDetailsScreen = () => {
       >
         {/* HEADER */}
         <View style={styles.header}>
-          <Text style={styles.planTitle} numberOfLines={2}>{plan.title}</Text>
+          <Text style={styles.planTitle} numberOfLines={2}>
+            {plan.title}
+          </Text>
 
           {plan.goal ? (
             <View style={styles.goalRow}>
               <Ionicons name="flag-outline" size={14} color={colors.accent} />
-              <Text style={styles.goalText} numberOfLines={2}>{plan.goal}</Text>
+              <Text style={styles.goalText} numberOfLines={2}>
+                {plan.goal}
+              </Text>
             </View>
           ) : null}
 
           {plan.description ? (
-            <Text style={styles.descText} numberOfLines={3}>{plan.description}</Text>
+            <Text style={styles.descText} numberOfLines={3}>
+              {plan.description}
+            </Text>
           ) : null}
 
           {/* Progress */}
           <View style={styles.progressSection}>
             <View style={styles.progressHeader}>
               <Text style={styles.progressPercent}>%{progress}</Text>
-              <Text style={styles.progressSubtext}>{completed}/{total} antrenman tamamlandı</Text>
+              <Text style={styles.progressSubtext}>
+                {completed}/{total} antrenman tamamlandı
+              </Text>
             </View>
             <View style={styles.progressBarBg}>
-              <View style={[styles.progressBarFill, { width: `${progress}%` }]} />
+              <View
+                style={[styles.progressBarFill, { width: `${progress}%` }]}
+              />
             </View>
           </View>
         </View>
@@ -183,31 +221,63 @@ const PlanDetailsScreen = () => {
         {/* STAT KARTLARI — 2x2 grid */}
         <View style={styles.statsGrid}>
           <View style={styles.statCard}>
-            <View style={[styles.statIconWrap, { backgroundColor: colors.accent + "15" }]}>
+            <View
+              style={[
+                styles.statIconWrap,
+                { backgroundColor: colors.accent + "15" },
+              ]}
+            >
               <Ionicons name="map-outline" size={18} color={colors.accent} />
             </View>
             <Text style={styles.statValue}>{totalKm} km</Text>
             <Text style={styles.statLabel}>Toplam Mesafe</Text>
           </View>
           <View style={styles.statCard}>
-            <View style={[styles.statIconWrap, { backgroundColor: colors.info + "15" }]}>
+            <View
+              style={[
+                styles.statIconWrap,
+                { backgroundColor: colors.info + "15" },
+              ]}
+            >
               <Ionicons name="fitness-outline" size={18} color={colors.info} />
             </View>
             <Text style={styles.statValue}>{total}</Text>
             <Text style={styles.statLabel}>Antrenman</Text>
           </View>
           <View style={styles.statCard}>
-            <View style={[styles.statIconWrap, { backgroundColor: colors.success + "15" }]}>
-              <Ionicons name="navigate-outline" size={18} color={colors.success} />
+            <View
+              style={[
+                styles.statIconWrap,
+                { backgroundColor: colors.success + "15" },
+              ]}
+            >
+              <Ionicons
+                name="navigate-outline"
+                size={18}
+                color={colors.success}
+              />
             </View>
-            <Text style={styles.statValue}>{currentWeek}/{plan.duration_weeks}</Text>
+            <Text style={styles.statValue}>
+              {currentWeek}/{plan.duration_weeks}
+            </Text>
             <Text style={styles.statLabel}>Hafta</Text>
           </View>
           <View style={styles.statCard}>
-            <View style={[styles.statIconWrap, { backgroundColor: colors.secondary + "15" }]}>
-              <Ionicons name="calendar-outline" size={18} color={colors.secondary} />
+            <View
+              style={[
+                styles.statIconWrap,
+                { backgroundColor: colors.secondary + "15" },
+              ]}
+            >
+              <Ionicons
+                name="calendar-outline"
+                size={18}
+                color={colors.secondary}
+              />
             </View>
-            <Text style={styles.statValue}>{formatShortDate(plan.start_date)}</Text>
+            <Text style={styles.statValue}>
+              {formatShortDate(plan.start_date)}
+            </Text>
             <Text style={styles.statLabel}>Başlangıç</Text>
           </View>
         </View>
@@ -222,11 +292,17 @@ const PlanDetailsScreen = () => {
               const isCurrentWeek = Number(week) === currentWeek;
               const isExpanded = expandedWeeks.has(week);
               const weekWorkouts = groupedWorkouts[week];
-              const weekCompleted = weekWorkouts.filter((w: any) => w.is_completed).length;
+              const weekCompleted = weekWorkouts.filter(
+                (w: any) => w.is_completed,
+              ).length;
               const weekTotal = weekWorkouts.length;
-              const weekKm = Math.round(
-                weekWorkouts.reduce((sum: number, w: any) => sum + (w.planned_distance || 0), 0) * 10
-              ) / 10;
+              const weekKm =
+                Math.round(
+                  weekWorkouts.reduce(
+                    (sum: number, w: any) => sum + (w.planned_distance || 0),
+                    0,
+                  ) * 10,
+                ) / 10;
               return (
                 <View key={week} style={styles.weekSection}>
                   {/* Hafta başlığı — Tıklanabilir */}
@@ -239,7 +315,12 @@ const PlanDetailsScreen = () => {
                     ]}
                   >
                     <View style={styles.weekHeaderLeft}>
-                      <Text style={[styles.weekTitle, isCurrentWeek && styles.weekTitleActive]}>
+                      <Text
+                        style={[
+                          styles.weekTitle,
+                          isCurrentWeek && styles.weekTitleActive,
+                        ]}
+                      >
                         {week}. Hafta
                       </Text>
                     </View>
@@ -271,46 +352,99 @@ const PlanDetailsScreen = () => {
                             <View style={styles.dateCol}>
                               <Text style={styles.dateDay}>{date.day}</Text>
                               <Text style={styles.dateMonth}>{date.month}</Text>
-                              <Text style={styles.dateWeekday}>{date.weekday}</Text>
+                              <Text style={styles.dateWeekday}>
+                                {date.weekday}
+                              </Text>
                             </View>
 
                             {/* Timeline */}
                             <View style={styles.timelineCol}>
-                              <View style={[styles.timelineDot, { backgroundColor: ui.color }]} />
+                              <View
+                                style={[
+                                  styles.timelineDot,
+                                  { backgroundColor: ui.color },
+                                ]}
+                              />
                               {!isLast && <View style={styles.timelineLine} />}
                             </View>
 
                             {/* İçerik */}
-                            <View style={[styles.workoutContent, isNext && styles.workoutContentNext]}>
+                            <View
+                              style={[
+                                styles.workoutContent,
+                                isNext && styles.workoutContentNext,
+                              ]}
+                            >
                               <View style={styles.workoutHeader}>
-                                <View style={[styles.typeBadge, { backgroundColor: ui.color + "18" }]}>
-                                  <Ionicons name={ui.icon as any} size={12} color={ui.color} />
-                                  <Text style={[styles.typeBadgeText, { color: ui.color }]}>{ui.label}</Text>
+                                <View
+                                  style={[
+                                    styles.typeBadge,
+                                    { backgroundColor: ui.color + "18" },
+                                  ]}
+                                >
+                                  <Ionicons
+                                    name={ui.icon as any}
+                                    size={12}
+                                    color={ui.color}
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.typeBadgeText,
+                                      { color: ui.color },
+                                    ]}
+                                  >
+                                    {ui.label}
+                                  </Text>
                                 </View>
-                                <Ionicons name={statusUI.icon as any} size={20} color={statusUI.color} />
+                                <Ionicons
+                                  name={statusUI.icon as any}
+                                  size={20}
+                                  color={statusUI.color}
+                                />
                               </View>
 
-                              <Text style={styles.workoutTitle}>{workout.title}</Text>
+                              <Text style={styles.workoutTitle}>
+                                {workout.title}
+                              </Text>
 
                               <View style={styles.workoutDetails}>
                                 {workout.planned_distance > 0 && (
                                   <View style={styles.detailChip}>
-                                    <Ionicons name="navigate-outline" size={11} color={colors.text.secondary} />
-                                    <Text style={styles.detailText}>{workout.planned_distance} km</Text>
+                                    <Ionicons
+                                      name="navigate-outline"
+                                      size={11}
+                                      color={colors.text.secondary}
+                                    />
+                                    <Text style={styles.detailText}>
+                                      {workout.planned_distance} km
+                                    </Text>
                                   </View>
                                 )}
                                 {workout.planned_duration > 0 && (
                                   <View style={styles.detailChip}>
-                                    <Ionicons name="time-outline" size={11} color={colors.text.secondary} />
-                                    <Text style={styles.detailText}>{workout.planned_duration} dk</Text>
+                                    <Ionicons
+                                      name="time-outline"
+                                      size={11}
+                                      color={colors.text.secondary}
+                                    />
+                                    <Text style={styles.detailText}>
+                                      {workout.planned_duration} dk
+                                    </Text>
                                   </View>
                                 )}
-                                {workout.pace_display && workout.pace_display !== "-" && (
-                                  <View style={styles.detailChip}>
-                                    <Ionicons name="speedometer-outline" size={11} color={colors.text.secondary} />
-                                    <Text style={styles.detailText}>{workout.pace_display}/km</Text>
-                                  </View>
-                                )}
+                                {workout.pace_display &&
+                                  workout.pace_display !== "-" && (
+                                    <View style={styles.detailChip}>
+                                      <Ionicons
+                                        name="speedometer-outline"
+                                        size={11}
+                                        color={colors.text.secondary}
+                                      />
+                                      <Text style={styles.detailText}>
+                                        {workout.pace_display}/km
+                                      </Text>
+                                    </View>
+                                  )}
                               </View>
                             </View>
                           </View>

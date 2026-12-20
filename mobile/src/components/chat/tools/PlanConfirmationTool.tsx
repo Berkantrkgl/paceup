@@ -143,7 +143,11 @@ export const PlanConfirmationTool = ({
               disabled={!feedback.trim()}
             >
               <Text style={styles.feedbackSendText}>Gönder</Text>
-              <Ionicons name="arrow-forward" size={16} color={colors.text.inverse} />
+              <Ionicons
+                name="arrow-forward"
+                size={16}
+                color={colors.text.inverse}
+              />
             </TouchableOpacity>
           </View>
         </View>

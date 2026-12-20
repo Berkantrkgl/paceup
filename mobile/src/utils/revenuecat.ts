@@ -15,8 +15,7 @@ export function configureRevenueCat() {
   if (Platform.OS !== "ios") return;
 
   const apiKey = Constants.expoConfig?.extra?.revenueCatIosKey as
-    | string
-    | undefined;
+    string | undefined;
 
   if (!apiKey || apiKey.startsWith("REPLACE")) {
     console.log("[RevenueCat] iOS API key eksik — purchases devre dışı");
@@ -55,7 +54,9 @@ export async function identifyRevenueCatUser(userId: string) {
  * tamamlanmamış olabiliyor. Burada defansif olarak doğrularız — satın alma
  * anonymous user'a bağlanmasın, restore yanlış customer'da yapılmasın.
  */
-export async function ensureRevenueCatIdentified(userId: string): Promise<void> {
+export async function ensureRevenueCatIdentified(
+  userId: string,
+): Promise<void> {
   if (!configured) return;
   try {
     const currentId = await Purchases.getAppUserID();

@@ -264,8 +264,18 @@ const CalendarScreen = () => {
   const currentMonthLabel = (() => {
     const [y, m] = currentMonth.split("-").map(Number);
     const months = [
-      "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
-      "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
+      "Ocak",
+      "Şubat",
+      "Mart",
+      "Nisan",
+      "Mayıs",
+      "Haziran",
+      "Temmuz",
+      "Ağustos",
+      "Eylül",
+      "Ekim",
+      "Kasım",
+      "Aralık",
     ];
     return `${months[m - 1]} ${y}`;
   })();
@@ -376,8 +386,18 @@ const CalendarScreen = () => {
 
     const DAY_NAMES = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
     const MONTH_NAMES = [
-      "Oca", "Şub", "Mar", "Nis", "May", "Haz",
-      "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara",
+      "Oca",
+      "Şub",
+      "Mar",
+      "Nis",
+      "May",
+      "Haz",
+      "Tem",
+      "Ağu",
+      "Eyl",
+      "Eki",
+      "Kas",
+      "Ara",
     ];
 
     const results: { label: string; date: string }[] = [];
@@ -419,17 +439,14 @@ const CalendarScreen = () => {
     setIsRescheduling(true);
     const validToken = await getValidToken();
     try {
-      const res = await fetch(
-        `${API_URL}/programs/${programId}/reschedule/`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${validToken}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ start_date: startDate }),
+      const res = await fetch(`${API_URL}/programs/${programId}/reschedule/`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${validToken}`,
+          "Content-Type": "application/json",
         },
-      );
+        body: JSON.stringify({ start_date: startDate }),
+      });
 
       if (res.status === 403) {
         const data = await res.json();
@@ -638,10 +655,7 @@ const CalendarScreen = () => {
               </View>
 
               <Text
-                style={[
-                  styles.sliderTitle,
-                  !isDark && { color: colors.white },
-                ]}
+                style={[styles.sliderTitle, !isDark && { color: colors.white }]}
                 numberOfLines={1}
               >
                 {workout.title}
@@ -720,7 +734,9 @@ const CalendarScreen = () => {
     const isSelected = dateStr === selectedDate;
     const isToday = dateStr === todayStr;
 
-    const theme = workout ? getWorkoutTheme(workout.workout_type, colors, isDark) : null;
+    const theme = workout
+      ? getWorkoutTheme(workout.workout_type, colors, isDark)
+      : null;
     const isCompleted = workout?.status === "completed";
     const isMissed = workout?.status === "missed";
 
@@ -906,7 +922,11 @@ const CalendarScreen = () => {
               hitSlop={12}
               style={styles.monthArrow}
             >
-              <Ionicons name="chevron-forward" size={22} color={colors.accent} />
+              <Ionicons
+                name="chevron-forward"
+                size={22}
+                color={colors.accent}
+              />
             </Pressable>
           </View>
 
@@ -995,182 +1015,186 @@ const CalendarScreen = () => {
               showsVerticalScrollIndicator={false}
               contentContainerStyle={{ padding: 24 }}
             >
-            {/* Header */}
-            <View style={styles.modalHeader}>
-              <View style={styles.modalIconCircle}>
-                <Ionicons
-                  name="calendar-outline"
-                  size={28}
-                  color={colors.accent}
-                />
+              {/* Header */}
+              <View style={styles.modalHeader}>
+                <View style={styles.modalIconCircle}>
+                  <Ionicons
+                    name="calendar-outline"
+                    size={28}
+                    color={colors.accent}
+                  />
+                </View>
+                <Text style={styles.modalTitle}>
+                  {missedWorkouts.length > 1
+                    ? `${missedWorkouts.length} Kaçırılan Antrenman`
+                    : "Kaçırılan Antrenman"}
+                </Text>
+                <Text style={styles.modalDesc}>
+                  Kaçırdığın antrenmanları ileri bir koşu gününe kaydırmak ister
+                  misin?
+                </Text>
               </View>
-              <Text style={styles.modalTitle}>
-                {missedWorkouts.length > 1
-                  ? `${missedWorkouts.length} Kaçırılan Antrenman`
-                  : "Kaçırılan Antrenman"}
-              </Text>
-              <Text style={styles.modalDesc}>
-                Kaçırdığın antrenmanları ileri bir koşu gününe kaydırmak ister
-                misin?
-              </Text>
-            </View>
 
-            {/* Collapsible missed workouts list */}
-            {missedWorkouts.length > 0 && (
-              <View style={styles.missedSection}>
-                <Pressable
-                  style={styles.missedToggle}
-                  onPress={() => {
-                    LayoutAnimation.configureNext(
-                      LayoutAnimation.Presets.easeInEaseOut,
-                    );
-                    setShowMissedList(!showMissedList);
-                  }}
-                >
-                  <Ionicons
-                    name="close-circle"
-                    size={16}
-                    color={colors.danger}
-                  />
-                  <Text style={styles.missedToggleText}>
-                    {missedWorkouts.length} kaçırılan antrenmanı gör
-                  </Text>
-                  <Ionicons
-                    name={showMissedList ? "chevron-up" : "chevron-down"}
-                    size={16}
-                    color={colors.text.secondary}
-                  />
-                </Pressable>
-                {showMissedList && (
-                  <View style={styles.missedList}>
-                    {missedWorkouts.map((w: any) => {
-                      const theme = getWorkoutTheme(w.workout_type, colors, isDark);
-                      const d = new Date(w.scheduled_date + "T00:00:00");
-                      const dayName = d.toLocaleDateString("tr-TR", {
-                        weekday: "short",
-                      });
-                      const dayNum = d.getDate();
-                      const month = d.toLocaleDateString("tr-TR", {
-                        month: "short",
-                      });
-                      return (
-                        <View key={w.id} style={styles.missedItem}>
-                          <View
-                            style={[
-                              styles.missedItemDot,
-                              { backgroundColor: theme.color },
-                            ]}
-                          />
-                          <Text style={styles.missedItemDate}>
-                            {dayName}, {dayNum} {month}
-                          </Text>
-                          <Text style={styles.missedItemType}>
-                            {theme.name}
-                          </Text>
-                        </View>
+              {/* Collapsible missed workouts list */}
+              {missedWorkouts.length > 0 && (
+                <View style={styles.missedSection}>
+                  <Pressable
+                    style={styles.missedToggle}
+                    onPress={() => {
+                      LayoutAnimation.configureNext(
+                        LayoutAnimation.Presets.easeInEaseOut,
                       );
-                    })}
-                  </View>
-                )}
-              </View>
-            )}
-
-            {/* Warning */}
-            <View style={styles.modalWarning}>
-              <Ionicons
-                name="alert-circle"
-                size={18}
-                color={colors.warning}
-              />
-              <Text style={styles.modalWarningText}>
-                Bu işlem tüm antrenmanları yeniden sıralayacak. Uzun koşu
-                günlerin değişebilir.
-              </Text>
-            </View>
-
-            {/* Remaining reschedules */}
-            {user && !user.is_premium && (
-              <Text style={styles.modalRemainingText}>
-                Kalan erteleme hakkı: {user.remaining_reschedules}/2
-              </Text>
-            )}
-
-            {/* Date options */}
-            <View style={styles.modalDates}>
-              {getNextRunningDays().map((day) => (
-                <Pressable
-                  key={day.date}
-                  style={({ pressed }) => [
-                    styles.modalDateButton,
-                    selectedRescheduleDate === day.date &&
-                      styles.modalDateButtonSelected,
-                    pressed && { opacity: 0.8, transform: [{ scale: 0.97 }] },
-                  ]}
-                  onPress={() => setSelectedRescheduleDate(day.date)}
-                  disabled={isRescheduling}
-                >
-                  <Ionicons
-                    name={
-                      selectedRescheduleDate === day.date
-                        ? "checkmark-circle"
-                        : "ellipse-outline"
-                    }
-                    size={20}
-                    color={
-                      selectedRescheduleDate === day.date
-                        ? colors.accent
-                        : colors.text.secondary
-                    }
-                  />
-                  <Text
-                    style={[
-                      styles.modalDateText,
-                      selectedRescheduleDate === day.date && {
-                        color: colors.accent,
-                      },
-                    ]}
+                      setShowMissedList(!showMissedList);
+                    }}
                   >
-                    {day.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            {/* Confirm button */}
-            <Pressable
-              style={({ pressed }) => [
-                styles.modalConfirmButton,
-                !selectedRescheduleDate && styles.modalConfirmButtonDisabled,
-                pressed &&
-                  selectedRescheduleDate && {
-                    opacity: 0.8,
-                    transform: [{ scale: 0.97 }],
-                  },
-              ]}
-              onPress={() => {
-                if (selectedRescheduleDate) {
-                  handleReschedule(selectedRescheduleDate);
-                }
-              }}
-              disabled={!selectedRescheduleDate || isRescheduling}
-            >
-              {isRescheduling ? (
-                <ActivityIndicator color={colors.text.inverse} size="small" />
-              ) : (
-                <Text style={styles.modalConfirmText}>Ertele</Text>
+                    <Ionicons
+                      name="close-circle"
+                      size={16}
+                      color={colors.danger}
+                    />
+                    <Text style={styles.missedToggleText}>
+                      {missedWorkouts.length} kaçırılan antrenmanı gör
+                    </Text>
+                    <Ionicons
+                      name={showMissedList ? "chevron-up" : "chevron-down"}
+                      size={16}
+                      color={colors.text.secondary}
+                    />
+                  </Pressable>
+                  {showMissedList && (
+                    <View style={styles.missedList}>
+                      {missedWorkouts.map((w: any) => {
+                        const theme = getWorkoutTheme(
+                          w.workout_type,
+                          colors,
+                          isDark,
+                        );
+                        const d = new Date(w.scheduled_date + "T00:00:00");
+                        const dayName = d.toLocaleDateString("tr-TR", {
+                          weekday: "short",
+                        });
+                        const dayNum = d.getDate();
+                        const month = d.toLocaleDateString("tr-TR", {
+                          month: "short",
+                        });
+                        return (
+                          <View key={w.id} style={styles.missedItem}>
+                            <View
+                              style={[
+                                styles.missedItemDot,
+                                { backgroundColor: theme.color },
+                              ]}
+                            />
+                            <Text style={styles.missedItemDate}>
+                              {dayName}, {dayNum} {month}
+                            </Text>
+                            <Text style={styles.missedItemType}>
+                              {theme.name}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
               )}
-            </Pressable>
 
-            {/* Dismiss */}
-            <Pressable
-              style={styles.modalDismiss}
-              onPress={() => {
-                setSelectedRescheduleDate(null);
-                setShowRescheduleModal(false);
-              }}
-            >
-              <Text style={styles.modalDismissText}>Şimdilik Geç</Text>
-            </Pressable>
+              {/* Warning */}
+              <View style={styles.modalWarning}>
+                <Ionicons
+                  name="alert-circle"
+                  size={18}
+                  color={colors.warning}
+                />
+                <Text style={styles.modalWarningText}>
+                  Bu işlem tüm antrenmanları yeniden sıralayacak. Uzun koşu
+                  günlerin değişebilir.
+                </Text>
+              </View>
+
+              {/* Remaining reschedules */}
+              {user && !user.is_premium && (
+                <Text style={styles.modalRemainingText}>
+                  Kalan erteleme hakkı: {user.remaining_reschedules}/2
+                </Text>
+              )}
+
+              {/* Date options */}
+              <View style={styles.modalDates}>
+                {getNextRunningDays().map((day) => (
+                  <Pressable
+                    key={day.date}
+                    style={({ pressed }) => [
+                      styles.modalDateButton,
+                      selectedRescheduleDate === day.date &&
+                        styles.modalDateButtonSelected,
+                      pressed && { opacity: 0.8, transform: [{ scale: 0.97 }] },
+                    ]}
+                    onPress={() => setSelectedRescheduleDate(day.date)}
+                    disabled={isRescheduling}
+                  >
+                    <Ionicons
+                      name={
+                        selectedRescheduleDate === day.date
+                          ? "checkmark-circle"
+                          : "ellipse-outline"
+                      }
+                      size={20}
+                      color={
+                        selectedRescheduleDate === day.date
+                          ? colors.accent
+                          : colors.text.secondary
+                      }
+                    />
+                    <Text
+                      style={[
+                        styles.modalDateText,
+                        selectedRescheduleDate === day.date && {
+                          color: colors.accent,
+                        },
+                      ]}
+                    >
+                      {day.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              {/* Confirm button */}
+              <Pressable
+                style={({ pressed }) => [
+                  styles.modalConfirmButton,
+                  !selectedRescheduleDate && styles.modalConfirmButtonDisabled,
+                  pressed &&
+                    selectedRescheduleDate && {
+                      opacity: 0.8,
+                      transform: [{ scale: 0.97 }],
+                    },
+                ]}
+                onPress={() => {
+                  if (selectedRescheduleDate) {
+                    handleReschedule(selectedRescheduleDate);
+                  }
+                }}
+                disabled={!selectedRescheduleDate || isRescheduling}
+              >
+                {isRescheduling ? (
+                  <ActivityIndicator color={colors.text.inverse} size="small" />
+                ) : (
+                  <Text style={styles.modalConfirmText}>Ertele</Text>
+                )}
+              </Pressable>
+
+              {/* Dismiss */}
+              <Pressable
+                style={styles.modalDismiss}
+                onPress={() => {
+                  setSelectedRescheduleDate(null);
+                  setShowRescheduleModal(false);
+                }}
+              >
+                <Text style={styles.modalDismissText}>Şimdilik Geç</Text>
+              </Pressable>
             </ScrollView>
           </View>
         </View>

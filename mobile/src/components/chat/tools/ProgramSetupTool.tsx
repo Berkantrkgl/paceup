@@ -445,7 +445,11 @@ export const ProgramSetupTool = ({
                 style={styles.weekButton}
                 onPress={() => setWeeks(Math.max(MIN_WEEKS, weeks - 1))}
               >
-                <Ionicons name="remove" size={28} color={colors.text.secondary} />
+                <Ionicons
+                  name="remove"
+                  size={28}
+                  color={colors.text.secondary}
+                />
               </TouchableOpacity>
               <View style={styles.weekDisplay}>
                 <Text style={styles.weekNumber}>{weeks}</Text>
@@ -523,7 +527,11 @@ export const ProgramSetupTool = ({
             style={styles.backButton}
             onPress={() => setStep(step - 1)}
           >
-            <Ionicons name="arrow-back" size={20} color={colors.text.secondary} />
+            <Ionicons
+              name="arrow-back"
+              size={20}
+              color={colors.text.secondary}
+            />
             <Text style={styles.backButtonText}>Geri</Text>
           </TouchableOpacity>
         )}
@@ -539,7 +547,11 @@ export const ProgramSetupTool = ({
           <Text style={styles.nextButtonText}>
             {step === 3 ? "Tamamla" : "Devam"}
           </Text>
-          <Ionicons name="arrow-forward" size={20} color={colors.text.inverse} />
+          <Ionicons
+            name="arrow-forward"
+            size={20}
+            color={colors.text.inverse}
+          />
         </TouchableOpacity>
       </View>
 

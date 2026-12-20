@@ -30,7 +30,7 @@ type NamedStyles<T> = {
  * kalır ve useMemo yalnızca theme değiştiğinde yeniden hesaplar.
  */
 export function useThemedStyles<T extends NamedStyles<T>>(
-  factory: (theme: Theme) => T
+  factory: (theme: Theme) => T,
 ): T {
   const { theme } = useTheme();
   return useMemo(() => StyleSheet.create(factory(theme)), [theme, factory]);

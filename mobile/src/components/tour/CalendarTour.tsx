@@ -1,5 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   Animated,
   Dimensions,
@@ -56,9 +62,7 @@ export const CalendarTour = ({ highlightRefs }: CalendarTourProps) => {
 
   const overlayFill = isDark ? "rgba(0,0,0,0.82)" : "rgba(255,255,255,0.85)";
   const onOverlayText = isDark ? colors.white : colors.text.primary;
-  const onOverlayShadow = isDark
-    ? "rgba(0,0,0,0.6)"
-    : "rgba(255,255,255,0.8)";
+  const onOverlayShadow = isDark ? "rgba(0,0,0,0.6)" : "rgba(255,255,255,0.8)";
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const textAnim = useRef(new Animated.Value(0)).current;
@@ -140,17 +144,45 @@ export const CalendarTour = ({ highlightRefs }: CalendarTourProps) => {
           setRect(measured);
           const PAD = 10;
           Animated.parallel([
-            Animated.spring(spotX, { toValue: measured.x - PAD, useNativeDriver: false, tension: 60, friction: 10 }),
-            Animated.spring(spotY, { toValue: measured.y - PAD, useNativeDriver: false, tension: 60, friction: 10 }),
-            Animated.spring(spotW, { toValue: measured.width + PAD * 2, useNativeDriver: false, tension: 60, friction: 10 }),
-            Animated.spring(spotH, { toValue: measured.height + PAD * 2, useNativeDriver: false, tension: 60, friction: 10 }),
+            Animated.spring(spotX, {
+              toValue: measured.x - PAD,
+              useNativeDriver: false,
+              tension: 60,
+              friction: 10,
+            }),
+            Animated.spring(spotY, {
+              toValue: measured.y - PAD,
+              useNativeDriver: false,
+              tension: 60,
+              friction: 10,
+            }),
+            Animated.spring(spotW, {
+              toValue: measured.width + PAD * 2,
+              useNativeDriver: false,
+              tension: 60,
+              friction: 10,
+            }),
+            Animated.spring(spotH, {
+              toValue: measured.height + PAD * 2,
+              useNativeDriver: false,
+              tension: 60,
+              friction: 10,
+            }),
           ]).start();
         }
       } else {
         setRect(null);
         Animated.parallel([
-          Animated.timing(spotW, { toValue: 0, duration: 200, useNativeDriver: false }),
-          Animated.timing(spotH, { toValue: 0, duration: 200, useNativeDriver: false }),
+          Animated.timing(spotW, {
+            toValue: 0,
+            duration: 200,
+            useNativeDriver: false,
+          }),
+          Animated.timing(spotH, {
+            toValue: 0,
+            duration: 200,
+            useNativeDriver: false,
+          }),
         ]).start();
       }
       animateText();
@@ -210,7 +242,10 @@ export const CalendarTour = ({ highlightRefs }: CalendarTourProps) => {
   const textPos = getTextPosition();
 
   return (
-    <Animated.View style={[styles.overlay, { opacity: fadeAnim }]} pointerEvents="box-none">
+    <Animated.View
+      style={[styles.overlay, { opacity: fadeAnim }]}
+      pointerEvents="box-none"
+    >
       <Pressable style={StyleSheet.absoluteFill} onPress={handleTap}>
         <Svg width={SW} height={SH} style={StyleSheet.absoluteFill}>
           <Defs>
@@ -267,15 +302,15 @@ export const CalendarTour = ({ highlightRefs }: CalendarTourProps) => {
 
         <View style={styles.buttonRow}>
           <Pressable onPress={completeTour} hitSlop={12}>
-            <Text style={[styles.skipText, { color: onOverlayText, opacity: 0.7 }]}>
+            <Text
+              style={[styles.skipText, { color: onOverlayText, opacity: 0.7 }]}
+            >
               Atla
             </Text>
           </Pressable>
 
           <Pressable onPress={handleTap} style={styles.nextButton} hitSlop={8}>
-            <Text style={styles.nextText}>
-              {isLast ? "Anladım!" : "İleri"}
-            </Text>
+            <Text style={styles.nextText}>{isLast ? "Anladım!" : "İleri"}</Text>
             <Ionicons
               name={isLast ? "checkmark" : "arrow-forward"}
               size={15}

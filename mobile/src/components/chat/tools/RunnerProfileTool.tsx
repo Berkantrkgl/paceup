@@ -365,7 +365,11 @@ export const RunnerProfileTool = ({
               <Text style={styles.profileValue}>{formData.height} cm</Text>
             </View>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.text.secondary} />
+          <Ionicons
+            name="chevron-forward"
+            size={18}
+            color={colors.text.secondary}
+          />
         </Pressable>
 
         {/* Kilo */}
@@ -393,7 +397,11 @@ export const RunnerProfileTool = ({
               <Text style={styles.profileValue}>{formData.weight} kg</Text>
             </View>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.text.secondary} />
+          <Ionicons
+            name="chevron-forward"
+            size={18}
+            color={colors.text.secondary}
+          />
         </Pressable>
 
         {/* Pace */}
@@ -414,7 +422,11 @@ export const RunnerProfileTool = ({
               <Text style={styles.profileValue}>{displayPace()}</Text>
             </View>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.text.secondary} />
+          <Ionicons
+            name="chevron-forward"
+            size={18}
+            color={colors.text.secondary}
+          />
         </Pressable>
       </View>
 
@@ -428,7 +440,11 @@ export const RunnerProfileTool = ({
         ) : (
           <>
             <Text style={styles.btnText}>Onayla ve Devam Et</Text>
-            <Ionicons name="arrow-forward" size={20} color={colors.text.inverse} />
+            <Ionicons
+              name="arrow-forward"
+              size={20}
+              color={colors.text.inverse}
+            />
           </>
         )}
       </TouchableOpacity>

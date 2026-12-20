@@ -268,10 +268,7 @@ const OnboardingScreen = () => {
       </Pressable>
 
       <View
-        style={[
-          styles.pickerWrapper,
-          maxDistanceUnknown && { opacity: 0.3 },
-        ]}
+        style={[styles.pickerWrapper, maxDistanceUnknown && { opacity: 0.3 }]}
         pointerEvents={maxDistanceUnknown ? "none" : "auto"}
       >
         <Picker
@@ -308,10 +305,7 @@ const OnboardingScreen = () => {
       </Pressable>
 
       <View
-        style={[
-          styles.dualPickerContainer,
-          paceUnknown && { opacity: 0.3 },
-        ]}
+        style={[styles.dualPickerContainer, paceUnknown && { opacity: 0.3 }]}
         pointerEvents={paceUnknown ? "none" : "auto"}
       >
         <View style={styles.pickerColumn}>

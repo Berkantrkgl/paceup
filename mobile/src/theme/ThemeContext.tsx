@@ -34,7 +34,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 function resolveTheme(
   preference: ThemePreference,
-  systemScheme: "light" | "dark" | null | undefined
+  systemScheme: "light" | "dark" | null | undefined,
 ): ThemeName {
   if (preference === "system") {
     return systemScheme === "light" ? "light" : "dark";
@@ -84,7 +84,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       isDark: theme.name === "dark",
       setPreference,
     }),
-    [preference, theme, setPreference]
+    [preference, theme, setPreference],
   );
 
   // Hydration bitene kadar children'ı render etme — ilk frame'de yanlış tema

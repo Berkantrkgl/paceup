@@ -164,7 +164,11 @@ export const AvailabilityTool = ({
                 {/* Uzun Koşu İşareti */}
                 {isLongRun && (
                   <View style={styles.longRunBadge}>
-                    <Ionicons name="flame" size={10} color={colors.text.inverse} />
+                    <Ionicons
+                      name="flame"
+                      size={10}
+                      color={colors.text.inverse}
+                    />
                   </View>
                 )}
               </TouchableOpacity>
@@ -249,7 +253,13 @@ export const AvailabilityTool = ({
         <Text style={styles.btnText}>
           {isValid ? "Devam Et" : "En az 1 gün seç"}
         </Text>
-        {isValid && <Ionicons name="arrow-forward" size={20} color={colors.text.inverse} />}
+        {isValid && (
+          <Ionicons
+            name="arrow-forward"
+            size={20}
+            color={colors.text.inverse}
+          />
+        )}
       </TouchableOpacity>
     </View>
   );

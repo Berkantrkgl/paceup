@@ -143,7 +143,10 @@ const ProfileScreen = () => {
   // Premium
   const router = useRouter();
   const openPremium = () =>
-    router.push({ pathname: "/(protected)/premium", params: { reason: "general" } });
+    router.push({
+      pathname: "/(protected)/premium",
+      params: { reason: "general" },
+    });
 
   const handleCancelSubscription = async () => {
     // Apple policy: auto-renewable subscription iptali SADECE App Store'dan yapılır.
@@ -534,8 +537,8 @@ const ProfileScreen = () => {
               />
               <Text style={styles.dayInfoText}>
                 Seçeceğiniz bildirim saati, antrenmandan bir gün öncesi için
-                geçerlidir. Bu saatte, ertesi gün planlı bir antrenmanınız
-                varsa hatırlatma gönderilir.
+                geçerlidir. Bu saatte, ertesi gün planlı bir antrenmanınız varsa
+                hatırlatma gönderilir.
               </Text>
             </View>
           )}
@@ -557,7 +560,11 @@ const ProfileScreen = () => {
               ]}
             >
               {paceUnknown && (
-                <Ionicons name="checkmark" size={14} color={colors.text.inverse} />
+                <Ionicons
+                  name="checkmark"
+                  size={14}
+                  color={colors.text.inverse}
+                />
               )}
             </View>
             <Text style={styles.paceUnknownText}>Pace'imi bilmiyorum</Text>
@@ -798,18 +805,14 @@ const ProfileScreen = () => {
             <Text style={styles.userName}>
               {user?.first_name} {user?.last_name}
             </Text>
-            {user?.email && (
-              <Text style={styles.userEmail}>{user.email}</Text>
-            )}
+            {user?.email && <Text style={styles.userEmail}>{user.email}</Text>}
             <View style={styles.statsRow}>
               <Text style={styles.statText}>
                 🔥 {user?.current_streak} Gün Seri
               </Text>
               <Text style={styles.statDot}>•</Text>
               <TouchableOpacity
-                onPress={() =>
-                  !user?.is_premium && openPremium()
-                }
+                onPress={() => !user?.is_premium && openPremium()}
               >
                 <Text
                   style={[
@@ -833,70 +836,72 @@ const ProfileScreen = () => {
 
         {/* SECTION 1: KİMLİK & FİZİKSEL */}
         <View ref={identityTourRef}>
-        <Section title="KİMLİK VE FİZİKSEL">
-          <InfoRow
-            label="Ad"
-            value={user?.first_name}
-            onPress={() =>
-              openEditor({ key: "first_name", title: "Ad", type: "text" })
-            }
-          />
-          <InfoRow
-            label="Soyad"
-            value={user?.last_name}
-            onPress={() =>
-              openEditor({ key: "last_name", title: "Soyad", type: "text" })
-            }
-          />
-          <InfoRow
-            label="Cinsiyet"
-            value={GENDER_OPTIONS.find((o) => o.value === user?.gender)?.label}
-            onPress={() =>
-              openEditor({
-                key: "gender",
-                title: "Cinsiyet",
-                type: "picker",
-                options: GENDER_OPTIONS,
-              })
-            }
-          />
-          <InfoRow
-            label="Doğum Tarihi"
-            value={user?.date_of_birth}
-            onPress={() =>
-              openEditor({
-                key: "date_of_birth",
-                title: "Doğum Tarihi",
-                type: "date",
-              })
-            }
-          />
-          <InfoRow
-            label="Boy"
-            value={user?.height ? `${user.height} cm` : ""}
-            onPress={() =>
-              openEditor({
-                key: "height",
-                title: "Boy",
-                type: "picker",
-                options: generateNumberRange(140, 230, "cm"),
-              })
-            }
-          />
-          <InfoRow
-            label="Kilo"
-            value={user?.weight ? `${user.weight} kg` : ""}
-            onPress={() =>
-              openEditor({
-                key: "weight",
-                title: "Kilo",
-                type: "picker",
-                options: generateNumberRange(40, 160, "kg"),
-              })
-            }
-            isLast
-          />
-        </Section>
+          <Section title="KİMLİK VE FİZİKSEL">
+            <InfoRow
+              label="Ad"
+              value={user?.first_name}
+              onPress={() =>
+                openEditor({ key: "first_name", title: "Ad", type: "text" })
+              }
+            />
+            <InfoRow
+              label="Soyad"
+              value={user?.last_name}
+              onPress={() =>
+                openEditor({ key: "last_name", title: "Soyad", type: "text" })
+              }
+            />
+            <InfoRow
+              label="Cinsiyet"
+              value={
+                GENDER_OPTIONS.find((o) => o.value === user?.gender)?.label
+              }
+              onPress={() =>
+                openEditor({
+                  key: "gender",
+                  title: "Cinsiyet",
+                  type: "picker",
+                  options: GENDER_OPTIONS,
+                })
+              }
+            />
+            <InfoRow
+              label="Doğum Tarihi"
+              value={user?.date_of_birth}
+              onPress={() =>
+                openEditor({
+                  key: "date_of_birth",
+                  title: "Doğum Tarihi",
+                  type: "date",
+                })
+              }
+            />
+            <InfoRow
+              label="Boy"
+              value={user?.height ? `${user.height} cm` : ""}
+              onPress={() =>
+                openEditor({
+                  key: "height",
+                  title: "Boy",
+                  type: "picker",
+                  options: generateNumberRange(140, 230, "cm"),
+                })
+              }
+            />
+            <InfoRow
+              label="Kilo"
+              value={user?.weight ? `${user.weight} kg` : ""}
+              onPress={() =>
+                openEditor({
+                  key: "weight",
+                  title: "Kilo",
+                  type: "picker",
+                  options: generateNumberRange(40, 160, "kg"),
+                })
+              }
+              isLast
+            />
+          </Section>
         </View>
 
         {/* SECTION 1.5: GÖRÜNÜM */}
@@ -957,11 +962,14 @@ const ProfileScreen = () => {
           {user?.is_premium && user?.premium_expires_at && (
             <InfoRow
               label="Abonelik Bitiş"
-              value={new Date(user.premium_expires_at).toLocaleDateString("tr-TR", {
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-              })}
+              value={new Date(user.premium_expires_at).toLocaleDateString(
+                "tr-TR",
+                {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                },
+              )}
               isReadonly
             />
           )}
@@ -974,7 +982,8 @@ const ProfileScreen = () => {
                 style={{ marginTop: 1 }}
               />
               <Text style={styles.willNotRenewText}>
-                Otomatik yenilenmeyecek — bu tarihten sonra Standart üyeliğe geçeceksin.
+                Otomatik yenilenmeyecek — bu tarihten sonra Standart üyeliğe
+                geçeceksin.
               </Text>
             </View>
           )}
@@ -1145,7 +1154,11 @@ const ProfileScreen = () => {
               />
             ) : (
               <View style={styles.avatarModalPlaceholder}>
-                <Ionicons name="person" size={80} color={colors.text.secondary} />
+                <Ionicons
+                  name="person"
+                  size={80}
+                  color={colors.text.secondary}
+                />
               </View>
             )}
 
@@ -1154,7 +1167,11 @@ const ProfileScreen = () => {
               style={styles.avatarModalBtn}
               onPress={handlePickImage}
             >
-              <Ionicons name="camera-outline" size={16} color={colors.text.primary} />
+              <Ionicons
+                name="camera-outline"
+                size={16}
+                color={colors.text.primary}
+              />
               <Text style={styles.avatarModalBtnText}>
                 {user?.profile_image ? "Fotoğrafı Değiştir" : "Fotoğraf Ekle"}
               </Text>

@@ -742,7 +742,9 @@ const ChatbotScreen = () => {
         />
         <TouchableOpacity
           onPress={
-            !canUseChat ? () => openPremium(!canUseChat ? "token_limit" : "general") : handleUserSend
+            !canUseChat
+              ? () => openPremium(!canUseChat ? "token_limit" : "general")
+              : handleUserSend
           }
           disabled={canUseChat && (!inputText.trim() || isSendDisabled)}
           style={[
@@ -759,7 +761,6 @@ const ChatbotScreen = () => {
           />
         </TouchableOpacity>
       </View>
-
     </KeyboardAvoidingView>
   );
 };

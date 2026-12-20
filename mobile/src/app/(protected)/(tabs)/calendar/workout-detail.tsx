@@ -419,9 +419,7 @@ const WorkoutDetail = () => {
                   ]}
                 >
                   <Ionicons name="time" size={14} color={theme.color} />
-                  <Text
-                    style={[styles.statusChipText, { color: theme.color }]}
-                  >
+                  <Text style={[styles.statusChipText, { color: theme.color }]}>
                     Planlandı
                   </Text>
                 </View>
@@ -432,7 +430,11 @@ const WorkoutDetail = () => {
                   style={styles.editIconButton}
                   onPress={() => setIsEditing(true)}
                 >
-                  <Ionicons name="pencil" size={16} color={colors.text.secondary} />
+                  <Ionicons
+                    name="pencil"
+                    size={16}
+                    color={colors.text.secondary}
+                  />
                 </Pressable>
               )}
             </View>
@@ -447,9 +449,7 @@ const WorkoutDetail = () => {
           {isEditing ? (
             <TextInput
               value={editValues.title}
-              onChangeText={(t) =>
-                setEditValues({ ...editValues, title: t })
-              }
+              onChangeText={(t) => setEditValues({ ...editValues, title: t })}
               style={styles.heroTitleInput}
               placeholderTextColor={colors.text.secondary}
             />
@@ -717,7 +717,11 @@ const WorkoutDetail = () => {
                 onPress={handleDelete}
                 disabled={isProcessing}
               >
-                <Ionicons name="trash-outline" size={18} color={colors.danger} />
+                <Ionicons
+                  name="trash-outline"
+                  size={18}
+                  color={colors.danger}
+                />
                 <Text style={styles.deleteActionText}>Antrenmanı Sil</Text>
               </Pressable>
             </>
