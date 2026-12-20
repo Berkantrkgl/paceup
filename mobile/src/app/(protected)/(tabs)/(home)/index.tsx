@@ -1,924 +1,468 @@
-import { Ionicons } from "@expo/vector-icons";
-import { Link, router, useFocusEffect } from "expo-router";
-import { LinearGradient } from "expo-linear-gradient";
-import React, { useCallback, useContext, useMemo, useRef, useState } from "react";
+// Ana Sayfa — "Bu hafta": haftanın 7 günü, seçili günün kartı (Pacer'ın cümlesi ve yanıtlarıyla),
+// sıradaki koşu, plan ilerlemesi ve toplamlar. Yön sözleşmesi .impeccable/surfaces/ altında.
+// Başlık iOS'un büyük başlığı: (home)/_layout.tsx'te açılır, kaydırınca küçülür.
+
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { SymbolView, type SFSymbol } from "expo-symbols";
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
-  Alert,
-  Animated,
-  Dimensions,
-  Easing,
-  ImageBackground,
   Pressable,
   RefreshControl,
   ScrollView,
-  StatusBar,
-  Text,
+  StyleSheet,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useTranslation } from "react-i18next";
 
+import {
+  CompleteSheet,
+  type CompletePayload,
+} from "@/components/home/CompleteSheet";
+import { DayCard, type PacerReply } from "@/components/home/DayCard";
+import { WeekStrip, type StripDay } from "@/components/home/WeekStrip";
+import { HomeTour } from "@/components/tour/HomeTour";
+import { AppText } from "@/components/ui/AppText";
+import { Button } from "@/components/ui/Button";
+import { PacerAvatar } from "@/components/ui/PacerAvatar";
 import { API_URL } from "@/constants/Config";
-import { GREETINGS, HEADER_IMAGES, MOTIVATION_QUOTES } from "@/constants/Content";
+import { intlLocale } from "@/i18n";
+import {
+  displayStatus,
+  formatPace,
+  fromDateKey,
+  toDateKey,
+  weekDays,
+  type Program,
+  type Workout,
+} from "@/lib/workouts";
 import { useTheme } from "@/theme/ThemeContext";
+import type { Theme } from "@/theme/tokens";
 import { useThemedStyles } from "@/theme/useThemedStyles";
-import type { Theme, ThemeColors } from "@/theme/tokens";
 import { AuthContext } from "@/utils/authContext";
 import { registerForPushNotifications } from "@/utils/notifications";
-import { HomeTour } from "@/components/tour/HomeTour";
 
-const { width } = Dimensions.get("window");
+type Load = "loading" | "ready" | "error";
 
-// --- TYPES ---
-type WorkoutTypeEnum = "easy" | "tempo" | "interval" | "long" | "rest";
-
-type Workout = {
-  id: string;
-  title: string;
-  workout_type: WorkoutTypeEnum;
-  scheduled_date: string;
-  planned_duration: number;
-  planned_distance: number;
-  target_pace_seconds?: number | null;
-  status: "scheduled" | "completed" | "missed" | "skipped";
-  is_completed: boolean;
-};
-
-// --- HELPERS ---
-// Theme'e bağlı olduğu için colors'ı parametre olarak alır.
-const getWorkoutTypeStyle = (type: WorkoutTypeEnum, c: ThemeColors) => {
-  switch (type) {
-    case "tempo":
-      return {
-        icon: "speedometer",
-        color: c.danger,
-        name: "Tempo Koşusu",
-        bgGradient: [c.danger + "40", c.surface],
-      };
-    case "easy":
-      return {
-        icon: "leaf",
-        color: c.success,
-        name: "Hafif Koşu",
-        bgGradient: [c.success + "40", c.surface],
-      };
-    case "interval":
-      return {
-        icon: "flash",
-        color: c.warning,
-        name: "İnterval",
-        bgGradient: [c.warning + "40", c.surface],
-      };
-    case "long":
-      return {
-        icon: "infinite",
-        color: c.info,
-        name: "Uzun Koşu",
-        bgGradient: [c.info + "40", c.surface],
-      };
-    case "rest":
-      return {
-        icon: "moon",
-        color: c.text.secondary,
-        name: "Dinlenme",
-        bgGradient: [c.surfaceVariant, c.surface],
-      };
-    default:
-      return {
-        icon: "fitness",
-        color: c.secondary,
-        name: "Koşu",
-        bgGradient: [c.secondary + "40", c.surface],
-      };
-  }
-};
-
-const HomeScreen = () => {
-  const { user, getValidToken, refreshUserData } = useContext(AuthContext);
-  const { colors, isDark } = useTheme();
+export default function HomeScreen() {
+  const { t } = useTranslation();
+  const { colors, theme } = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const [refreshing, setRefreshing] = useState(false);
-  const [todayWorkout, setTodayWorkout] = useState<Workout | null>(null);
-  const [isCompleting, setIsCompleting] = useState(false);
+  const insets = useSafeAreaInsets();
+  const { user, getValidToken, refreshUserData } = useContext(AuthContext);
 
-  // Tour highlight refs
+  const [program, setProgram] = useState<Program | null>(null);
+  const [load, setLoad] = useState<Load>("loading");
+  const [refreshing, setRefreshing] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [celebrateKey, setCelebrateKey] = useState<string | null>(null);
+
+  // Tur vurguları (HomeTour)
   const workoutRef = useRef<View>(null);
   const progressLinkRef = useRef<View>(null);
   const statsRef = useRef<View>(null);
 
-  // Progress link animasyonları
-  const progressLinkScale = useRef(new Animated.Value(1)).current;
-  const progressLinkIconRotate = useRef(new Animated.Value(0)).current;
-  const progressLinkArrow = useRef(new Animated.Value(0)).current;
+  const todayKey = toDateKey(new Date());
+  const [selectedKey, setSelectedKey] = useState(todayKey);
 
-  // Bugünün antrenmanı kart animasyonları
-  const workoutCardScale = useRef(new Animated.Value(1)).current;
-  const workoutCardPulse = useRef(new Animated.Value(0)).current;
-  const workoutCardArrow = useRef(new Animated.Value(0)).current;
+  // paceup:///?day=YYYY-MM-DD — bildirim ya da bağlantı haftanın bir gününü açabilir
+  const { day } = useLocalSearchParams<{ day?: string }>();
+  useEffect(() => {
+    if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) setSelectedKey(day);
+  }, [day]);
 
-  // Stat kartları press animasyonları
-  const statMainScale = useRef(new Animated.Value(1)).current;
-  const statWorkoutsScale = useRef(new Animated.Value(1)).current;
-  const statStreakScale = useRef(new Animated.Value(1)).current;
-
-  const makeStatPressHandlers = (value: Animated.Value) => ({
-    onPressIn: () =>
-      Animated.spring(value, {
-        toValue: 0.94,
-        useNativeDriver: true,
-        speed: 50,
-        bounciness: 0,
-      }).start(),
-    onPressOut: () =>
-      Animated.spring(value, {
-        toValue: 1,
-        useNativeDriver: true,
-        speed: 50,
-        bounciness: 10,
-      }).start(),
-  });
-
-  const statMainHandlers = makeStatPressHandlers(statMainScale);
-  const statWorkoutsHandlers = makeStatPressHandlers(statWorkoutsScale);
-  const statStreakHandlers = makeStatPressHandlers(statStreakScale);
-
-  // Push token senkronu — ilk mount'tan 2.5sn sonra izin prompt'u çıkar.
-  // AuthContext'ten buraya taşındı ki kullanıcı önce ana ekranı görsün, sonra izin istensin.
-  React.useEffect(() => {
-    const t = setTimeout(() => {
-      registerForPushNotifications(getValidToken).catch(() => {});
-    }, 2500);
-    return () => clearTimeout(t);
-  }, [getValidToken]);
-
-  // Sürekli çalışan ikon pulse efekti (progress link + workout card)
-  React.useEffect(() => {
-    const makePulse = (value: Animated.Value) =>
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(value, {
-            toValue: 1,
-            duration: 1400,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(value, {
-            toValue: 0,
-            duration: 1400,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-        ]),
-      );
-    const p1 = makePulse(progressLinkIconRotate);
-    const p2 = makePulse(workoutCardPulse);
-    p1.start();
-    p2.start();
-    return () => {
-      p1.stop();
-      p2.stop();
-    };
-  }, [progressLinkIconRotate, workoutCardPulse]);
-
-  const handleProgressPressIn = () => {
-    Animated.parallel([
-      Animated.spring(progressLinkScale, {
-        toValue: 0.96,
-        useNativeDriver: true,
-        speed: 50,
-        bounciness: 0,
-      }),
-      Animated.spring(progressLinkArrow, {
-        toValue: 1,
-        useNativeDriver: true,
-        speed: 50,
-        bounciness: 8,
-      }),
-    ]).start();
-  };
-
-  const handleProgressPressOut = () => {
-    Animated.parallel([
-      Animated.spring(progressLinkScale, {
-        toValue: 1,
-        useNativeDriver: true,
-        speed: 50,
-        bounciness: 8,
-      }),
-      Animated.spring(progressLinkArrow, {
-        toValue: 0,
-        useNativeDriver: true,
-        speed: 50,
-        bounciness: 8,
-      }),
-    ]).start();
-  };
-
-  const handleWorkoutPressIn = () => {
-    Animated.parallel([
-      Animated.spring(workoutCardScale, {
-        toValue: 0.96,
-        useNativeDriver: true,
-        speed: 50,
-        bounciness: 0,
-      }),
-      Animated.spring(workoutCardArrow, {
-        toValue: 1,
-        useNativeDriver: true,
-        speed: 50,
-        bounciness: 8,
-      }),
-    ]).start();
-  };
-
-  const handleWorkoutPressOut = () => {
-    Animated.parallel([
-      Animated.spring(workoutCardScale, {
-        toValue: 1,
-        useNativeDriver: true,
-        speed: 50,
-        bounciness: 8,
-      }),
-      Animated.spring(workoutCardArrow, {
-        toValue: 0,
-        useNativeDriver: true,
-        speed: 50,
-        bounciness: 8,
-      }),
-    ]).start();
-  };
-
-  // --- RANDOM CONTENT LOGIC ---
-  const randomQuote = useMemo(() => {
-    const randomIndex = Math.floor(Math.random() * MOTIVATION_QUOTES.length);
-    return MOTIVATION_QUOTES[randomIndex];
-  }, []);
-
-  const randomImage = useMemo(() => {
-    const randomIndex = Math.floor(Math.random() * HEADER_IMAGES.length);
-    return HEADER_IMAGES[randomIndex];
-  }, []);
-
-  const randomGreetingTemplate = useMemo(() => {
-    const randomIndex = Math.floor(Math.random() * GREETINGS.length);
-    return GREETINGS[randomIndex];
-  }, []);
-
-  // --- DATA FETCHING ---
-  const fetchTodayWorkout = async () => {
-    const validToken = await getValidToken();
-    if (!validToken) return;
+  // --- Veri ---
+  const fetchProgram = useCallback(async () => {
     try {
-      const response = await fetch(`${API_URL}/workouts/?only_active=true`, {
-        headers: { Authorization: `Bearer ${validToken}` },
+      const token = await getValidToken();
+      if (!token) throw new Error("no token");
+      const res = await fetch(`${API_URL}/programs/`, {
+        headers: { Authorization: `Bearer ${token}` },
       });
-
-      if (response.ok) {
-        const json = await response.json();
-        const workouts: Workout[] = Array.isArray(json)
-          ? json
-          : json.results || [];
-        const todayStr = new Date().toLocaleDateString("en-CA");
-        const today = workouts.find((w) => w.scheduled_date === todayStr);
-        setTodayWorkout(today || null);
-      }
-    } catch (error) {
-      console.log("Workout fetch error:", error);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      const list: Program[] = Array.isArray(json) ? json : (json.results ?? []);
+      setProgram(list.find((p) => p.status === "active") ?? null);
+      setLoad("ready");
+    } catch {
+      setLoad((prev) => (prev === "ready" ? prev : "error"));
     }
-  };
+  }, [getValidToken]);
 
   useFocusEffect(
     useCallback(() => {
-      fetchTodayWorkout();
+      fetchProgram();
       refreshUserData();
-    }, []),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [fetchProgram]),
   );
 
-  const handleQuickComplete = () => {
-    if (!todayWorkout) return;
-    Alert.alert("Antrenmanı Tamamla", "Tamamlandı olarak işaretlensin mi?", [
-      { text: "İptal", style: "cancel" },
-      {
-        text: "Evet, Tamamla",
-        onPress: async () => {
-          setIsCompleting(true);
-          const validToken = await getValidToken();
-          try {
-            await fetch(`${API_URL}/workouts/${todayWorkout.id}/`, {
-              method: "PATCH",
-              headers: {
-                Authorization: `Bearer ${validToken}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({ status: "completed" }),
-            });
-            const resultData = {
-              workout: todayWorkout.id,
-              completed_at: new Date().toISOString(),
-              actual_duration: todayWorkout.planned_duration || 30,
-              actual_distance: todayWorkout.planned_distance || 5.0,
-              feeling: "normal",
-            };
-            const postRes = await fetch(`${API_URL}/results/`, {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${validToken}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify(resultData),
-            });
-            if (!postRes.ok) throw new Error("Result failed");
-            await Promise.all([refreshUserData(), fetchTodayWorkout()]);
-            Alert.alert("Tebrikler!", "Antrenman kaydedildi.");
-          } catch {
-            Alert.alert("Hata", "İşlem başarısız oldu.");
-          } finally {
-            setIsCompleting(false);
-          }
-        },
-      },
-    ]);
-  };
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      registerForPushNotifications(getValidToken).catch(() => {});
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [getValidToken]);
+
+  useEffect(() => {
+    if (!celebrateKey) return;
+    const timer = setTimeout(() => setCelebrateKey(null), 1500);
+    return () => clearTimeout(timer);
+  }, [celebrateKey]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await Promise.all([refreshUserData(), fetchTodayWorkout()]);
-    setRefreshing(false);
-  }, []);
+    try {
+      await Promise.all([fetchProgram(), refreshUserData()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [fetchProgram, refreshUserData]);
 
-  const formatWorkoutDate = (dateString: string) => {
-    // YYYY-MM-DD string olarak karşılaştır — timezone farkından etkilenmez
-    const todayStr = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD
-    const isToday = dateString === todayStr;
+  // --- Türetilmiş ---
+  const byDate = useMemo(() => {
+    const map = new Map<string, Workout>();
+    for (const w of program?.workouts ?? []) {
+      // Aynı güne iki kayıt düşerse koşu olan kazanır
+      const prev = map.get(w.scheduled_date);
+      if (!prev || prev.workout_type === "rest") map.set(w.scheduled_date, w);
+    }
+    return map;
+  }, [program]);
 
-    // Görüntüleme için tarih oluştur (sadece gün/ay)
-    const [year, month, day] = dateString.split("-").map(Number);
-    const date = new Date(year, month - 1, day); // Local timezone
+  const days: StripDay[] = useMemo(
+    () =>
+      weekDays(fromDateKey(todayKey)).map((date) => {
+        const key = toDateKey(date);
+        const w = byDate.get(key) ?? null;
+        const isRest = !w || w.workout_type === "rest";
+        return {
+          key,
+          date,
+          workout: w,
+          status: isRest ? "rest" : displayStatus(w, todayKey),
+        };
+      }),
+    [byDate, todayKey],
+  );
 
-    return {
-      day: date.getDate(),
-      month: date.toLocaleDateString("tr-TR", { month: "short" }).toUpperCase(),
-      isToday: isToday,
+  const selected =
+    days.find((d) => d.key === selectedKey) ??
+    days.find((d) => d.key === todayKey)!;
+  const selectedRun =
+    selected.workout && selected.workout.workout_type !== "rest"
+      ? selected.workout
+      : null;
+  const isTodaySelected = selected.key === todayKey;
+
+  const num = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 1 });
+  const weekdayLong = new Intl.DateTimeFormat(intlLocale(), {
+    weekday: "long",
+  });
+  const dayShort = new Intl.DateTimeFormat(intlLocale(), {
+    weekday: "short",
+    day: "numeric",
+  });
+
+  const runs = days
+    .map((d) => d.workout)
+    .filter((w): w is Workout => !!w && w.workout_type !== "rest");
+  const plannedKm = runs.reduce((s, w) => s + (w.planned_distance || 0), 0);
+  const doneKm = runs
+    .filter((w) => displayStatus(w, todayKey) === "completed")
+    .reduce(
+      (s, w) => s + (w.result?.actual_distance ?? w.planned_distance ?? 0),
+      0,
+    );
+
+  const nextRun = useMemo(
+    () =>
+      (program?.workouts ?? [])
+        .filter(
+          (w) =>
+            w.workout_type !== "rest" &&
+            w.scheduled_date > todayKey &&
+            !w.is_completed,
+        )
+        .sort((a, b) => a.scheduled_date.localeCompare(b.scheduled_date))[0] ??
+      null,
+    [program, todayKey],
+  );
+
+  const firstName = user?.first_name || user?.username || "";
+  const planEnded = !!program && program.end_date < todayKey;
+  const hasPlan = !!program && !planEnded;
+  const streak = user?.current_streak ?? 0;
+
+  const pacerLine = (() => {
+    if (!selectedRun)
+      return isTodaySelected ? t("pacerLine.rest") : t("pacerLine.restOther");
+    const status = displayStatus(selectedRun, todayKey);
+    const vars = {
+      name: firstName,
+      km: num.format(selectedRun.planned_distance),
+      pace: formatPace(selectedRun.target_pace_seconds) ?? "",
     };
+    if (status === "completed")
+      return isTodaySelected
+        ? t("pacerLine.done", vars)
+        : t("pacerLine.pastDone");
+    if (status === "missed" || status === "skipped")
+      return t("pacerLine.missed");
+    if (!isTodaySelected) return t("pacerLine.future", vars);
+    // Aynı gün hep aynı cümle; günler arasında değişir
+    const variant = (Number(todayKey.slice(-2)) % 2) as 0 | 1;
+    const type = selectedRun.workout_type as Exclude<
+      typeof selectedRun.workout_type,
+      "rest"
+    >;
+    if (type === "tempo" && !vars.pace) return t("pacerLine.tempo_0", vars);
+    return t(`pacerLine.${type}_${variant}`, vars);
+  })();
+
+  // --- Aksiyonlar ---
+  const askPacer = (prefill: string) =>
+    router.push({
+      pathname: "/(protected)/(tabs)/plans/chatbot",
+      params: { prefill },
+    });
+
+  const openWorkout = (w: Workout) =>
+    router.push({
+      pathname: "/(protected)/(tabs)/calendar/workout-detail",
+      params: { workoutId: w.id },
+    });
+
+  // Pacer'ın cümlesine hazır yanıtlar — en fazla iki, tek satıra sığsın: bugün için
+  // "koşamam" + "planı değiştir", kaçan gün için telafi
+  const replies: PacerReply[] = (() => {
+    const list: PacerReply[] = [];
+    if (
+      selectedRun &&
+      (selected.status === "missed" || selected.status === "skipped")
+    ) {
+      list.push({
+        label: t("pacerChips.makeUp"),
+        onPress: () =>
+          askPacer(
+            t("pacerPrompts.makeUp", {
+              day: weekdayLong.format(selected.date),
+              title: selectedRun.title,
+            }),
+          ),
+      });
+      return list;
+    }
+    if (!isTodaySelected) return list;
+    if (selectedRun && selected.status === "scheduled") {
+      list.push({
+        label: t("pacerChips.cantRun"),
+        onPress: () => askPacer(t("pacerPrompts.cantRun")),
+      });
+    }
+    list.push({
+      label: t("pacerChips.changePlan"),
+      onPress: () => askPacer(t("pacerPrompts.changePlan")),
+    });
+    return list;
+  })();
+
+  const submitResult = async (p: CompletePayload) => {
+    if (!selectedRun) return;
+    const token = await getValidToken();
+    if (!token) throw new Error("no token");
+    // Sonuç kaydı antrenmanı sunucuda "completed" yapar (activity/signals.py); ayrı PATCH gerekmez.
+    const res = await fetch(`${API_URL}/results/`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        workout: selectedRun.id,
+        actual_distance: p.distanceKm,
+        actual_duration: p.durationMin,
+        feeling: p.feeling,
+        user_notes: p.note,
+        completed_at: new Date().toISOString(),
+      }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    setSheetOpen(false);
+    setCelebrateKey(selectedRun.scheduled_date);
+    await Promise.all([fetchProgram(), refreshUserData()]);
   };
 
-  if (!user) {
-    return (
-      <View style={[styles.mainContainer, styles.centered]}>
-        <ActivityIndicator size="large" color={colors.accent} />
-      </View>
-    );
-  }
-
-  // --- UI VARS ---
-  const formattedName = user.first_name ? user.first_name : user.username;
-  const totalWorkouts = user.total_workouts || 0;
-  const totalDistance = user.total_distance?.toFixed(1) || "0.0";
-  const streak = user.current_streak || 0;
-
-  const workoutStyle = todayWorkout
-    ? getWorkoutTypeStyle(todayWorkout.workout_type, colors)
-    : null;
-  const dateInfo = todayWorkout
-    ? formatWorkoutDate(todayWorkout.scheduled_date)
-    : null;
+  // --- Görünüm ---
+  const title =
+    hasPlan || load !== "ready"
+      ? t("home.title")
+      : t("home.titleNoPlan", { name: firstName });
 
   return (
-    <View style={styles.mainContainer}>
-      <StatusBar
-        barStyle={isDark ? "light-content" : "dark-content"}
-        translucent
-        backgroundColor="transparent"
-      />
-
+    <View style={styles.screen}>
       <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: insets.top + theme.space.sm },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={colors.accent}
-            colors={[colors.accent]}
-            progressViewOffset={StatusBar.currentHeight}
+            tintColor={colors.text.secondary}
           />
         }
       >
-        {/* --- HERO HEADER (FULL WIDTH & DYNAMIC) --- */}
-        <View style={styles.heroContainer}>
-          <ImageBackground
-            source={randomImage}
-            style={styles.heroImage}
-          >
-            <LinearGradient
-              colors={
-                isDark
-                  ? ["transparent", colors.background]
-                  : ["transparent", "rgba(0,0,0,0.55)", colors.background]
-              }
-              locations={isDark ? [0, 1] : [0.15, 0.75, 1]}
-              style={styles.heroGradient}
+        {/* Büyük yazıda seri hapı başlığın altına iner; başlık kelime ortasından bölünmez */}
+        <View style={styles.headerGroup}>
+          <View style={styles.header}>
+            <AppText
+              variant="largeTitle"
+              accessibilityRole="header"
+              style={styles.title}
             >
-              <View style={styles.heroTextContainer}>
-                <Text style={styles.heroGreeting}>
-                  {randomGreetingTemplate.replace("{name}", formattedName)}
-                </Text>
-                <Text style={styles.heroMotivation}>{randomQuote}</Text>
-              </View>
-            </LinearGradient>
-          </ImageBackground>
+              {title}
+            </AppText>
+            {streak > 0 ? <StreakPill count={streak} /> : null}
+          </View>
+          {hasPlan && load === "ready" ? (
+            <AppText variant="subhead" color={colors.text.secondary}>
+              {t("home.weekKm", {
+                done: num.format(doneKm),
+                planned: num.format(plannedKm),
+              })}
+            </AppText>
+          ) : null}
         </View>
 
-        <View style={styles.contentOverlappingContainer}>
-          {/* FLOATING STATS ROW */}
-              <View ref={statsRef} style={styles.floatingStatsContainer}>
-                {/* Distance (SOL) */}
-                <Link href={"/progress"} asChild push>
-                  <Pressable
-                    onPressIn={statMainHandlers.onPressIn}
-                    onPressOut={statMainHandlers.onPressOut}
-                    style={[styles.statCard, styles.statCardMain]}
-                  >
-                    <Animated.View
-                      style={{ transform: [{ scale: statMainScale }] }}
-                    >
-                      <View style={styles.statIconRow}>
-                        <Ionicons
-                          name="map"
-                          size={20}
-                          color={colors.accent}
-                          style={styles.statIcon}
-                        />
-                        <Text style={styles.statLabelMain}>Toplam Mesafe</Text>
-                      </View>
-                      <Text style={styles.statValueMain}>
-                        {totalDistance}{" "}
-                        <Text style={styles.statUnitMain}>km</Text>
-                      </Text>
-                    </Animated.View>
-                  </Pressable>
-                </Link>
+        {load === "loading" ? (
+          <ActivityIndicator
+            color={colors.text.secondary}
+            style={styles.loader}
+          />
+        ) : load === "error" && !program ? (
+          <View style={styles.block}>
+            <AppText variant="body" color={colors.text.secondary}>
+              {t("home.loadError")}
+            </AppText>
+            <Button
+              label={t("common.retry")}
+              kind="secondary"
+              onPress={fetchProgram}
+            />
+          </View>
+        ) : !hasPlan ? (
+          <NoPlan
+            title={
+              planEnded
+                ? t("home.planEndedTitle", { title: program!.title })
+                : t("home.noPlanTitle")
+            }
+            body={planEnded ? t("home.planEndedBody") : t("home.noPlanBody")}
+          />
+        ) : (
+          <>
+            <View ref={statsRef} collapsable={false}>
+              <WeekStrip
+                days={days}
+                selectedKey={selected.key}
+                todayKey={todayKey}
+                onSelect={setSelectedKey}
+                celebrateKey={celebrateKey}
+              />
+            </View>
 
-                {/* SAĞ SÜTUN (FIXED) */}
-                <View style={styles.statsColumnRight}>
-                  <Link href={"/progress"} asChild push>
-                    <Pressable
-                      onPressIn={statWorkoutsHandlers.onPressIn}
-                      onPressOut={statWorkoutsHandlers.onPressOut}
-                      style={styles.statCardSmall}
-                    >
-                      <Animated.View
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 10,
-                          transform: [{ scale: statWorkoutsScale }],
-                        }}
-                      >
-                        <View
-                          style={[
-                            styles.iconBoxSmall,
-                            {
-                              backgroundColor: colors.secondary + "20",
-                            },
-                          ]}
-                        >
-                          <Ionicons
-                            name="fitness"
-                            size={18}
-                            color={colors.secondary}
-                          />
-                        </View>
-                        <View>
-                          <Text style={styles.statValueSmall}>
-                            {totalWorkouts}
-                          </Text>
-                          <Text style={styles.statLabelSmall}>Antrenman</Text>
-                        </View>
-                      </Animated.View>
-                    </Pressable>
-                  </Link>
+            <View ref={workoutRef} collapsable={false}>
+              <DayCard
+                key={selected.key}
+                workout={selectedRun}
+                status={selected.status}
+                dateLabel={dayShort.format(selected.date)}
+                isToday={isTodaySelected}
+                pacerLine={pacerLine}
+                replies={replies}
+                onComplete={() => setSheetOpen(true)}
+                onOpen={() => selectedRun && openWorkout(selectedRun)}
+              />
+            </View>
 
-                  <Link href={"/progress"} asChild push>
-                    <Pressable
-                      onPressIn={statStreakHandlers.onPressIn}
-                      onPressOut={statStreakHandlers.onPressOut}
-                      style={styles.statCardSmall}
-                    >
-                      <Animated.View
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 10,
-                          transform: [{ scale: statStreakScale }],
-                        }}
-                      >
-                        <View
-                          style={[
-                            styles.iconBoxSmall,
-                            {
-                              backgroundColor: colors.warning + "20",
-                            },
-                          ]}
-                        >
-                          <Ionicons
-                            name="flame"
-                            size={18}
-                            color={colors.warning}
-                          />
-                        </View>
-                        <View>
-                          <Text style={styles.statValueSmall}>{streak} Gün</Text>
-                          <Text style={styles.statLabelSmall}>Seri</Text>
-                        </View>
-                      </Animated.View>
-                    </Pressable>
-                  </Link>
-                </View>
+            <View style={styles.list}>
+              {nextRun ? (
+                <Row
+                  icon="arrow.forward.circle.fill"
+                  label={t("home.next")}
+                  value={t("home.nextValue", {
+                    day: weekdayLong.format(
+                      fromDateKey(nextRun.scheduled_date),
+                    ),
+                    type: t(`workoutType.${nextRun.workout_type}`),
+                    km: num.format(nextRun.planned_distance),
+                  })}
+                  onPress={() => openWorkout(nextRun)}
+                />
+              ) : null}
+              <Row
+                icon="flag.checkered"
+                label={program!.title}
+                value={t("home.planProgress", {
+                  week: program!.current_week_calculated,
+                  weeks: program!.duration_weeks,
+                  done: program!.completed_workouts_count,
+                  total: program!.total_workouts_count,
+                })}
+                progress={
+                  program!.total_workouts_count
+                    ? program!.completed_workouts_count /
+                      program!.total_workouts_count
+                    : 0
+                }
+                onPress={() =>
+                  router.push({
+                    pathname: "/(protected)/(tabs)/plans/plan_details",
+                    params: { planId: program!.id },
+                  })
+                }
+              />
+              <View ref={progressLinkRef} collapsable={false}>
+                <Row
+                  icon="chart.bar.fill"
+                  label={t("home.stats")}
+                  value={t("home.totals", {
+                    km: num.format(user?.total_distance ?? 0),
+                    count: user?.total_workouts ?? 0,
+                  })}
+                  onPress={() => router.push("/progress")}
+                  last
+                />
               </View>
-
-              {/* NEXT WORKOUT CARD */}
-              <View ref={workoutRef} style={styles.sectionContainer}>
-                <Text style={styles.sectionTitle}>Bugünün Antrenmanı</Text>
-                {todayWorkout && workoutStyle && dateInfo ? (
-                  <Pressable
-                    onPressIn={handleWorkoutPressIn}
-                    onPressOut={handleWorkoutPressOut}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/(protected)/(tabs)/calendar/workout-detail",
-                        params: {
-                          workoutId: todayWorkout.id,
-                        },
-                      })
-                    }
-                  >
-                   <Animated.View
-                     style={{ transform: [{ scale: workoutCardScale }] }}
-                   >
-                    <LinearGradient
-                      colors={
-                        isDark
-                          ? [workoutStyle.color + "22", colors.surface]
-                          : [workoutStyle.color, workoutStyle.color + "A0"]
-                      }
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={styles.workoutCard}
-                    >
-                      {/* TOP ROW: tip + tarih */}
-                      <View style={styles.cardTopRow}>
-                        {/* TİP BADGE */}
-                        <View
-                          style={[
-                            styles.typePill,
-                            {
-                              backgroundColor: isDark
-                                ? workoutStyle.color + "25"
-                                : "rgba(255,255,255,0.95)",
-                            },
-                          ]}
-                        >
-                          <Animated.View
-                            style={{
-                              transform: [
-                                {
-                                  scale: workoutCardPulse.interpolate({
-                                    inputRange: [0, 1],
-                                    outputRange: [1, 1.15],
-                                  }),
-                                },
-                              ],
-                            }}
-                          >
-                            <Ionicons
-                              name={workoutStyle.icon as any}
-                              size={14}
-                              color={workoutStyle.color}
-                            />
-                          </Animated.View>
-                          <Text
-                            style={[
-                              styles.typePillText,
-                              { color: workoutStyle.color },
-                            ]}
-                          >
-                            {workoutStyle.name.toUpperCase()}
-                          </Text>
-                        </View>
-
-                        {/* STATUS BADGE */}
-                        {todayWorkout.status === "completed" ? (
-                          <View
-                            style={[
-                              styles.cornerBadge,
-                              {
-                                backgroundColor: isDark
-                                  ? colors.success + "18"
-                                  : "rgba(255,255,255,0.95)",
-                                borderColor: isDark
-                                  ? colors.success + "40"
-                                  : "rgba(255,255,255,0.95)",
-                              },
-                            ]}
-                          >
-                            <Ionicons
-                              name="checkmark-circle"
-                              size={14}
-                              color={colors.success}
-                            />
-                            <Text
-                              style={[
-                                styles.cornerBadgeText,
-                                { color: colors.success },
-                              ]}
-                            >
-                              Tamamlandı
-                            </Text>
-                          </View>
-                        ) : (
-                          <View
-                            style={[
-                              styles.cornerBadge,
-                              {
-                                backgroundColor: isDark
-                                  ? workoutStyle.color + "18"
-                                  : "rgba(255,255,255,0.95)",
-                                borderColor: isDark
-                                  ? workoutStyle.color + "40"
-                                  : "rgba(255,255,255,0.95)",
-                              },
-                            ]}
-                          >
-                            {dateInfo.isToday && (
-                              <View
-                                style={[
-                                  styles.todayDot,
-                                  { backgroundColor: workoutStyle.color },
-                                ]}
-                              />
-                            )}
-                            <Text
-                              style={[
-                                styles.cornerBadgeText,
-                                { color: workoutStyle.color },
-                              ]}
-                            >
-                              {dateInfo.isToday
-                                ? "Bugün"
-                                : `${dateInfo.day} ${dateInfo.month}`}
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-
-                      {/* WORKOUT NAME */}
-                      <Text
-                        style={[
-                          styles.cardWorkoutName,
-                          !isDark && { color: colors.white },
-                        ]}
-                        numberOfLines={2}
-                      >
-                        {todayWorkout.title}
-                      </Text>
-
-                      {/* DIVIDER */}
-                      <View
-                        style={[
-                          styles.cardDivider,
-                          !isDark && { backgroundColor: "rgba(255,255,255,0.35)" },
-                        ]}
-                      />
-
-                      {/* META ROW */}
-                      <View style={styles.cardMetaRow}>
-                        <View style={styles.cardMetaItem}>
-                          <Ionicons
-                            name="time-outline"
-                            size={16}
-                            color={isDark ? colors.text.secondary : colors.white}
-                          />
-                          <Text
-                            style={[
-                              styles.cardMetaText,
-                              !isDark && { color: colors.white },
-                            ]}
-                          >
-                            {todayWorkout.planned_duration} dk
-                          </Text>
-                        </View>
-                        {todayWorkout.planned_distance > 0 && (
-                          <View style={styles.cardMetaItem}>
-                            <Ionicons
-                              name="location-outline"
-                              size={16}
-                              color={isDark ? colors.text.secondary : colors.white}
-                            />
-                            <Text
-                              style={[
-                                styles.cardMetaText,
-                                !isDark && { color: colors.white },
-                              ]}
-                            >
-                              {todayWorkout.planned_distance} km
-                            </Text>
-                          </View>
-                        )}
-                        {todayWorkout.target_pace_seconds && (
-                          <View style={styles.cardMetaItem}>
-                            <Ionicons
-                              name="speedometer-outline"
-                              size={16}
-                              color={isDark ? colors.text.secondary : colors.white}
-                            />
-                            <Text
-                              style={[
-                                styles.cardMetaText,
-                                !isDark && { color: colors.white },
-                              ]}
-                            >
-                              {Math.floor(
-                                todayWorkout.target_pace_seconds / 60,
-                              )}
-                              :
-                              {(todayWorkout.target_pace_seconds % 60)
-                                .toString()
-                                .padStart(2, "0")}{" "}
-                              /km
-                            </Text>
-                          </View>
-                        )}
-                        <View style={{ flex: 1 }} />
-                        <Animated.View
-                          style={{
-                            transform: [
-                              {
-                                translateX: workoutCardArrow.interpolate({
-                                  inputRange: [0, 1],
-                                  outputRange: [0, 6],
-                                }),
-                              },
-                            ],
-                          }}
-                        >
-                          <Ionicons
-                            name="chevron-forward"
-                            size={18}
-                            color={isDark ? colors.border : "rgba(255,255,255,0.7)"}
-                          />
-                        </Animated.View>
-                      </View>
-
-                      {/* TAMAMLA BUTONU — sadece bugün ve tamamlanmamışsa */}
-                      {dateInfo.isToday &&
-                        todayWorkout.status !== "completed" && (
-                          <Pressable
-                            style={[
-                              styles.quickCompleteButton,
-                              { backgroundColor: workoutStyle.color },
-                            ]}
-                            onPress={(e) => {
-                              e.stopPropagation?.();
-                              handleQuickComplete();
-                            }}
-                            disabled={isCompleting}
-                          >
-                            {isCompleting ? (
-                              <ActivityIndicator
-                                size="small"
-                                color={colors.text.inverse}
-                              />
-                            ) : (
-                              <>
-                                <Ionicons
-                                  name="checkmark-circle-outline"
-                                  size={18}
-                                  color={colors.text.inverse}
-                                />
-                                <Text style={styles.quickCompleteText}>
-                                  Antrenmanı Tamamla
-                                </Text>
-                              </>
-                            )}
-                          </Pressable>
-                        )}
-                    </LinearGradient>
-                   </Animated.View>
-                  </Pressable>
-                ) : (
-                  <Pressable
-                    onPress={() => router.push("/(protected)/(tabs)/calendar")}
-                  >
-                    <View style={styles.emptyWorkoutTicket}>
-                      <Ionicons
-                        name="calendar-clear-outline"
-                        size={32}
-                        color={colors.text.secondary}
-                      />
-                      <Text style={styles.emptyTicketText}>
-                        Bugün antrenman yok.
-                      </Text>
-                      <Text style={styles.emptyTicketSubText}>
-                        Takvimden yeni bir antrenman ekleyebilirsin.
-                      </Text>
-                    </View>
-                  </Pressable>
-                )}
-              </View>
-
-              {/* PROGRESS LINK */}
-              <View ref={progressLinkRef}>
-              <Link href={"/progress"} asChild push>
-                <Pressable
-                  onPressIn={handleProgressPressIn}
-                  onPressOut={handleProgressPressOut}
-                >
-                  <Animated.View
-                    style={{ transform: [{ scale: progressLinkScale }] }}
-                  >
-                    <LinearGradient
-                      colors={
-                        isDark
-                          ? [colors.accent + "20", colors.surface]
-                          : [colors.accent, colors.accent + "A0"]
-                      }
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={styles.progressLinkCard}
-                    >
-                      <View style={styles.progressLinkLeft}>
-                        <Animated.View
-                          style={[
-                            styles.progressLinkIconWrap,
-                            !isDark && {
-                              backgroundColor: "rgba(255,255,255,0.25)",
-                            },
-                            {
-                              transform: [
-                                {
-                                  scale: progressLinkIconRotate.interpolate({
-                                    inputRange: [0, 1],
-                                    outputRange: [1, 1.1],
-                                  }),
-                                },
-                              ],
-                            },
-                          ]}
-                        >
-                          <Ionicons
-                            name="stats-chart"
-                            size={22}
-                            color={isDark ? colors.accent : colors.white}
-                          />
-                        </Animated.View>
-                        <View>
-                          <Text
-                            style={[
-                              styles.progressLinkTitle,
-                              !isDark && { color: colors.white },
-                            ]}
-                          >
-                            İstatistikleri Görüntüle
-                          </Text>
-                          <Text
-                            style={[
-                              styles.progressLinkDesc,
-                              !isDark && { color: "rgba(255,255,255,0.85)" },
-                            ]}
-                          >
-                            Koşu istatistiklerini incele
-                          </Text>
-                        </View>
-                      </View>
-                      <Animated.View
-                        style={{
-                          transform: [
-                            {
-                              translateX: progressLinkArrow.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [0, 6],
-                              }),
-                            },
-                          ],
-                        }}
-                      >
-                        <Ionicons
-                          name="chevron-forward"
-                          size={20}
-                          color={isDark ? colors.accent : colors.white}
-                        />
-                      </Animated.View>
-                    </LinearGradient>
-                  </Animated.View>
-                </Pressable>
-              </Link>
-              </View>
-        </View>
-        <View style={{ height: 100 }} />
+            </View>
+          </>
+        )}
       </ScrollView>
 
-      {/* APP TOUR */}
+      <CompleteSheet
+        workout={selectedRun}
+        visible={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        onSubmit={submitResult}
+      />
+
+      {/* Durum çubuğunun arkası opak: kayan içerik saat ve pilin altında görünmez */}
+      <View
+        pointerEvents="none"
+        style={[styles.statusBackdrop, { height: insets.top }]}
+      />
+
       <HomeTour
         highlightRefs={{
           workout: workoutRef,
@@ -928,409 +472,203 @@ const HomeScreen = () => {
       />
     </View>
   );
-};
+}
 
-export default HomeScreen;
+/** Başlık çubuğunun sağındaki seri hapı. Nötr: tip renkleriyle ve turuncuyla karışmaz. */
+function StreakPill({ count }: { count: number }) {
+  const { t } = useTranslation();
+  const styles = useThemedStyles(makeStyles);
+  const { colors } = useTheme();
+  const label = t("home.streak", { count });
+  return (
+    <View style={styles.streak} accessible accessibilityLabel={label}>
+      <SymbolView name="flame.fill" size={13} tintColor={colors.text.primary} />
+      <AppText
+        variant="footnote"
+        style={styles.bold}
+        maxFontSizeMultiplier={1.3}
+      >
+        {label}
+      </AppText>
+    </View>
+  );
+}
 
-// --- STYLING (THEMED) ---
-const makeStyles = (t: Theme) => {
-  const c = t.colors;
-  return {
-    mainContainer: {
-      flex: 1,
-      backgroundColor: c.background,
-    },
-    centered: {
-      justifyContent: "center" as const,
-      alignItems: "center" as const,
-    },
-    scrollView: {
-      flex: 1,
-    },
-    scrollContent: {
-      paddingBottom: 40,
-    },
+/** Planı olmayan (ya da planı biten) koşucu: Pacer'la plan kurmanın üç adımı ve tek aksiyon. */
+function NoPlan({ title, body }: { title: string; body: string }) {
+  const { t } = useTranslation();
+  const styles = useThemedStyles(makeStyles);
+  const { colors } = useTheme();
+  const steps = [
+    t("home.noPlanStep1"),
+    t("home.noPlanStep2"),
+    t("home.noPlanStep3"),
+  ];
+  return (
+    <View style={styles.empty}>
+      <PacerAvatar size={56} />
+      <AppText variant="title2">{title}</AppText>
+      <AppText variant="body" color={colors.text.secondary}>
+        {body}
+      </AppText>
+      <View style={styles.steps}>
+        {steps.map((s, i) => (
+          <View key={i} style={styles.step}>
+            <View style={styles.stepNum}>
+              <AppText variant="footnote" style={styles.bold}>
+                {i + 1}
+              </AppText>
+            </View>
+            <AppText variant="callout" style={styles.flex}>
+              {s}
+            </AppText>
+          </View>
+        ))}
+      </View>
+      <Button
+        label={t("home.noPlanCta")}
+        icon="bubble.left.and.text.bubble.right.fill"
+        onPress={() => router.push("/(protected)/(tabs)/plans/chatbot")}
+      />
+    </View>
+  );
+}
 
-    // HERO HEADER
-    heroContainer: {
-      height: 320,
-      width: width,
-      backgroundColor: c.surface,
-    },
-    heroImage: {
-      flex: 1,
-      justifyContent: "flex-end" as const,
-    },
-    heroGradient: {
-      height: "100%" as const,
-      justifyContent: "flex-end" as const,
-      paddingHorizontal: 20,
-      paddingBottom: 50,
-    },
-    heroTextContainer: {
-      marginBottom: 20,
-    },
-    // Hero text'leri resim üstünde — her temada beyaz kalır.
-    heroGreeting: {
-      color: c.white,
-      fontSize: 34,
-      fontWeight: "800" as const,
-      letterSpacing: 0.5,
-      textShadowColor: "rgba(0, 0, 0, 0.4)",
-      textShadowOffset: { width: -1, height: 1 },
-      textShadowRadius: 10,
-    },
-    heroMotivation: {
-      color: "rgba(255, 255, 255, 0.85)",
-      fontSize: 16,
-      fontWeight: "600" as const,
-      marginTop: 8,
-      fontStyle: "italic" as const,
-      textShadowColor: "rgba(0, 0, 0, 0.5)",
-      textShadowOffset: { width: 0, height: 1 },
-      textShadowRadius: 4,
-    },
+/** Liste satırı: simge, etiket, değer, isteğe bağlı ilerleme çubuğu, chevron. */
+function Row({
+  icon,
+  label,
+  value,
+  progress,
+  onPress,
+  last,
+}: {
+  icon: SFSymbol;
+  label: string;
+  value: string;
+  progress?: number;
+  onPress: () => void;
+  last?: boolean;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, ${value}`}
+      style={({ pressed }) => [
+        styles.row,
+        last && styles.rowLast,
+        pressed && styles.rowPressed,
+      ]}
+    >
+      <SymbolView name={icon} size={20} tintColor={colors.text.primary} />
+      <View style={styles.flex}>
+        <AppText variant="headline">{label}</AppText>
+        <AppText variant="subhead" color={colors.text.secondary}>
+          {value}
+        </AppText>
+        {progress != null ? (
+          <View style={styles.track}>
+            <View
+              style={[styles.fill, { width: `${Math.round(progress * 100)}%` }]}
+            />
+          </View>
+        ) : null}
+      </View>
+      <SymbolView
+        name="chevron.right"
+        size={13}
+        tintColor={colors.text.secondary}
+        weight="semibold"
+      />
+    </Pressable>
+  );
+}
 
-    // CONTENT CONTAINER
-    contentOverlappingContainer: {
-      paddingHorizontal: 20,
-      marginTop: 10,
-      zIndex: 10,
+const makeStyles = (t: Theme) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: t.colors.background },
+    content: {
+      paddingHorizontal: t.layout.screenPadding,
+      paddingBottom: t.space.xxl,
+      gap: t.space.lg,
     },
-
-    // --- NO PLAN STATE ---
-    noPlanContainer: {
-      backgroundColor: c.surface,
-      borderRadius: 24,
-      padding: 30,
-      alignItems: "center" as const,
-      borderWidth: 1,
-      borderColor: c.border,
-      shadowColor: c.shadow,
-      shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.2,
-      shadowRadius: 20,
-      elevation: 5,
+    flex: { flex: 1 },
+    // Başlık ve haftalık km alt başlığı tek grup: alt başlık başlığın açıklaması gibi okunur
+    headerGroup: { gap: t.space.xxs },
+    header: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      justifyContent: "space-between",
+      columnGap: t.space.md,
+      rowGap: t.space.sm,
     },
-    noPlanIconCircle: {
-      width: 80,
-      height: 80,
-      borderRadius: 40,
-      backgroundColor: c.background,
-      justifyContent: "center" as const,
-      alignItems: "center" as const,
-      marginBottom: 20,
-      borderWidth: 1,
-      borderColor: c.border,
+    title: { flexShrink: 0, maxWidth: "100%" },
+    statusBackdrop: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      backgroundColor: t.colors.background,
     },
-    noPlanTitle: {
-      color: c.text.primary,
-      fontSize: 26,
-      fontWeight: "bold" as const,
-      marginBottom: 12,
-      textAlign: "center" as const,
+    bold: { fontWeight: "700" },
+    streak: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: t.space.xs,
+      paddingHorizontal: t.space.md,
+      paddingVertical: t.space.xs,
+      borderRadius: t.radius.pill,
+      backgroundColor: t.colors.surfaceVariant,
     },
-    noPlanDesc: {
-      color: c.text.secondary,
-      fontSize: 16,
-      textAlign: "center" as const,
-      marginBottom: 25,
-      lineHeight: 24,
+    loader: { marginTop: t.space.xxxl },
+    block: { gap: t.space.md, marginTop: t.space.xl },
+    empty: {
+      gap: t.space.md,
+      padding: t.space.xl,
+      borderRadius: t.radius.xl,
+      backgroundColor: t.colors.surface,
     },
-    createPlanButtonLarge: {
-      width: "100%" as const,
-      borderRadius: 16,
-      overflow: "hidden" as const,
-      shadowColor: c.shadow,
-      shadowOffset: { width: 0, height: 5 },
-      shadowOpacity: 0.3,
-      shadowRadius: 10,
-      elevation: 8,
-      marginBottom: 20,
-    },
-    createPlanGradient: {
-      paddingVertical: 16,
-      paddingHorizontal: 24,
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "space-between" as const,
-    },
-    createPlanButtonText: {
-      color: c.text.inverse,
-      fontSize: 18,
-      fontWeight: "bold" as const,
-    },
-    emptyStatsRow: {
-      borderTopWidth: 1,
-      borderTopColor: c.border,
-      paddingTop: 15,
-      width: "100%" as const,
-      alignItems: "center" as const,
-    },
-    emptyStatsText: {
-      color: c.inactive,
-      fontSize: 14,
-      fontWeight: "600" as const,
-    },
-
-    // --- ACTIVE STATE ---
-
-    // Floating Stats
-    floatingStatsContainer: {
-      flexDirection: "row" as const,
-      justifyContent: "space-between" as const,
-      gap: 12,
-      marginBottom: 30,
-    },
-    statCard: {
-      backgroundColor: c.surface,
-      borderRadius: 20,
-      padding: 20,
-      borderWidth: 1,
-      borderColor: c.border,
-      shadowColor: c.shadow,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.2,
-      shadowRadius: 8,
-      elevation: 4,
-    },
-    statCardMain: {
-      flex: 1.2,
-      justifyContent: "space-between" as const,
-      height: 160,
-    },
-    statsColumnRight: {
-      flex: 1,
-      justifyContent: "space-between" as const,
-      gap: 12,
-      height: 160,
-    },
-    statCardSmall: {
-      backgroundColor: c.surface,
-      borderRadius: 16,
-      paddingHorizontal: 15,
-      borderWidth: 1,
-      borderColor: c.border,
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 12,
-      flex: 1,
-      justifyContent: "flex-start" as const,
-    },
-    iconBoxSmall: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      justifyContent: "center" as const,
-      alignItems: "center" as const,
-    },
-    statIconRow: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      marginBottom: 10,
-    },
-    statIcon: {
-      marginRight: 8,
-    },
-    statLabelMain: {
-      color: c.text.primary,
-      fontSize: 14,
-      fontWeight: "600" as const,
-      textTransform: "uppercase" as const,
-      letterSpacing: 1,
-    },
-    statValueMain: {
-      color: c.text.primary,
-      fontSize: 36,
-      fontWeight: "900" as const,
-    },
-    statUnitMain: {
-      fontSize: 18,
-      color: c.accent,
-      fontWeight: "600" as const,
-    },
-    statValueSmall: {
-      color: c.text.primary,
-      fontSize: 18,
-      fontWeight: "bold" as const,
-    },
-    statLabelSmall: {
-      color: c.text.secondary,
-      fontSize: 12,
-    },
-
-    // Section
-    sectionContainer: {
-      marginBottom: 25,
-    },
-    sectionTitle: {
-      color: c.text.primary,
-      fontSize: 20,
-      fontWeight: "700" as const,
-      marginBottom: 15,
-      marginLeft: 5,
-    },
-
-    emptyWorkoutTicket: {
-      backgroundColor: t.name === "light" ? "#E8DFCB" : c.surfaceVariant,
-      borderRadius: 22,
-      padding: 25,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-      borderWidth: 1,
-      borderColor: t.name === "light" ? "#C8B99E" : c.border,
-      borderStyle: "dashed" as const,
-    },
-    emptyTicketText: {
-      color: c.text.primary,
-      fontSize: 16,
-      fontWeight: "600" as const,
-      marginTop: 10,
-    },
-    emptyTicketSubText: {
-      color: c.text.secondary,
-      fontSize: 13,
-      marginTop: 5,
-    },
-
-    // Progress Link
-    progressLinkCard: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "space-between" as const,
-      padding: 16,
-      borderRadius: 16,
-      borderWidth: 1,
-      borderColor: c.accent + "30",
-      marginTop: 10,
-    },
-    progressLinkLeft: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 12,
-    },
-    progressLinkIconWrap: {
-      width: 40,
-      height: 40,
+    steps: { gap: t.space.md, marginVertical: t.space.sm },
+    step: { flexDirection: "row", alignItems: "flex-start", gap: t.space.md },
+    stepNum: {
+      width: 24,
+      height: 24,
       borderRadius: 12,
-      backgroundColor: c.accent + "18",
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
+      backgroundColor: t.colors.surfaceVariant,
+      alignItems: "center",
+      justifyContent: "center",
     },
-    progressLinkTitle: {
-      color: c.text.primary,
-      fontSize: 15,
-      fontWeight: "700" as const,
+    list: {
+      borderRadius: t.radius.lg,
+      backgroundColor: t.colors.surface,
+      overflow: "hidden",
     },
-    progressLinkDesc: {
-      color: c.text.secondary,
-      fontSize: 12,
-      marginTop: 2,
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: t.space.md,
+      paddingHorizontal: t.space.lg,
+      paddingVertical: t.space.md,
+      minHeight: t.layout.minTouch + t.space.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: t.colors.border,
     },
-    quickCompleteButton: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-      gap: 8,
-      paddingVertical: 13,
-      borderRadius: 14,
-      marginTop: 16,
-    },
-    quickCompleteText: {
-      color: c.text.inverse,
-      fontSize: 15,
-      fontWeight: "700" as const,
-    },
-
-    // --- NEW WORKOUT CARD ---
-    workoutCard: {
-      borderRadius: 22,
-      padding: 20,
-      borderWidth: 1,
-      borderColor: c.border,
-      overflow: "hidden" as const,
-    },
-    cardTopRow: {
-      flexDirection: "row" as const,
-      justifyContent: "space-between" as const,
-      alignItems: "center" as const,
-      marginBottom: 14,
-    },
-    typePill: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      alignSelf: "flex-start" as const,
-      gap: 6,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      borderRadius: 20,
-    },
-    typePillText: {
-      fontSize: 11,
-      fontWeight: "800" as const,
-      letterSpacing: 0.5,
-    },
-    datePill: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: 20,
-      backgroundColor: c.surfaceVariant,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    datePillText: {
-      fontSize: 13,
-      fontWeight: "600" as const,
-      color: c.text.secondary,
-    },
-    cardWorkoutName: {
-      fontSize: 22,
-      fontWeight: "800" as const,
-      color: c.text.primary,
-      lineHeight: 28,
-      marginBottom: 14,
-    },
-    cardDivider: {
-      height: 1,
-      backgroundColor: c.border,
-      marginBottom: 14,
-    },
-    cardMetaRow: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 16,
-    },
-    cardMetaItem: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 6,
-    },
-    cardMetaText: {
-      color: c.text.secondary,
-      fontSize: 14,
-      fontWeight: "600" as const,
-    },
-    cornerBadge: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 5,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      borderRadius: 20,
-      borderWidth: 1,
-    },
-    cornerBadgeText: {
-      fontSize: 12,
-      fontWeight: "700" as const,
-      letterSpacing: 0.3,
-    },
-    todayDot: {
-      width: 6,
+    rowLast: { borderBottomWidth: 0 },
+    rowPressed: { backgroundColor: t.colors.surfaceVariant },
+    track: {
       height: 6,
-      borderRadius: 3,
+      borderRadius: t.radius.pill,
+      backgroundColor: t.colors.surfaceVariant,
+      marginTop: t.space.sm,
+      overflow: "hidden",
     },
-  } as const;
-};
+    fill: {
+      height: "100%",
+      borderRadius: t.radius.pill,
+      backgroundColor: t.colors.text.primary,
+    },
+  });

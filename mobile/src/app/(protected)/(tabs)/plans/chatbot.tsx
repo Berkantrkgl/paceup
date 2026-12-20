@@ -31,7 +31,7 @@ import { AvailabilityTool } from "@/components/chat/tools/AvailabilityTool";
 import { PlanConfirmationTool } from "@/components/chat/tools/PlanConfirmationTool";
 import { ProgramSetupTool } from "@/components/chat/tools/ProgramSetupTool";
 import { RunnerProfileTool } from "@/components/chat/tools/RunnerProfileTool";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 
 // ============================================================
 // 💬 SABİTLER
@@ -195,7 +195,9 @@ const ChatbotScreen = () => {
     `thread-${Math.random().toString(36).substring(7)}`,
   );
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [inputText, setInputText] = useState("");
+  // Ana Sayfa'daki hazır sorular mesajı doldurur; gönderen yine kullanıcıdır.
+  const { prefill } = useLocalSearchParams<{ prefill?: string }>();
+  const [inputText, setInputText] = useState(prefill ?? "");
   const [isTyping, setIsTyping] = useState(false);
   const [userScrolling, setUserScrolling] = useState(false);
   const isUserInteracting = useRef(false);

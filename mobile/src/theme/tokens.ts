@@ -30,6 +30,7 @@ export type ThemeColors = {
     secondary: string;
     disabled: string;
     inverse: string; // Accent üstündeki metin
+    onTint: string; // Tip rengiyle boyanmış kart üstündeki ikincil metin (AA ≥ 4.5:1)
   };
 
   // Marka
@@ -93,6 +94,7 @@ export const darkColors: ThemeColors = {
     secondary: "#888888",
     disabled: "#555555",
     inverse: "#FFFFFF",
+    onTint: "rgba(245, 245, 245, 0.72)",
   },
 
   accent: "#FF4501",
@@ -106,7 +108,7 @@ export const darkColors: ThemeColors = {
 
   workout: {
     easy: "#4ECDC4",
-    tempo: "#FF4501",
+    tempo: "#FF5C8A", // marka turuncusundan ayrı: turuncu yalnızca aksiyon demek
     interval: "#FFD93D",
     long: "#A569BD",
     rest: "#B0A89E",
@@ -140,6 +142,7 @@ export const lightColors: ThemeColors = {
     secondary: "#6B5F52", // Sıcak gri-kahve
     disabled: "#A89C8E",
     inverse: "#FFFFFF",
+    onTint: "rgba(31, 27, 22, 0.75)",
   },
 
   accent: "#FF4501", // Marka — dark ile aynı
@@ -154,7 +157,7 @@ export const lightColors: ThemeColors = {
   // Açık zeminde kontrast için koyulaştırılmış tonlar
   workout: {
     easy: "#0E9B8F",
-    tempo: "#E23E00",
+    tempo: "#D6336C",
     interval: "#B8860B",
     long: "#7B3F96",
     rest: "#8A8278",
@@ -166,7 +169,6 @@ export const lightColors: ThemeColors = {
   white: "#FFFFFF",
   transparent: "transparent",
 };
-
 
 // ═════════════════════════════════════════════
 //            ÖLÇEKLER (temadan bağımsız)
@@ -209,17 +211,72 @@ export const type = {
     letterSpacing: -1,
     fontVariant: ["tabular-nums"],
   },
-  largeTitle: { fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: 0.4 },
-  title1: { fontSize: 28, lineHeight: 34, fontWeight: "700", letterSpacing: 0.4 },
-  title2: { fontSize: 22, lineHeight: 28, fontWeight: "700", letterSpacing: -0.3 },
-  title3: { fontSize: 20, lineHeight: 25, fontWeight: "600", letterSpacing: -0.4 },
-  headline: { fontSize: 17, lineHeight: 22, fontWeight: "600", letterSpacing: -0.4 },
-  body: { fontSize: 17, lineHeight: 22, fontWeight: "400", letterSpacing: -0.4 },
-  callout: { fontSize: 16, lineHeight: 21, fontWeight: "400", letterSpacing: -0.3 },
-  subhead: { fontSize: 15, lineHeight: 20, fontWeight: "400", letterSpacing: -0.2 },
-  footnote: { fontSize: 13, lineHeight: 18, fontWeight: "400", letterSpacing: -0.1 },
-  caption1: { fontSize: 12, lineHeight: 16, fontWeight: "400", letterSpacing: 0 },
-  caption2: { fontSize: 11, lineHeight: 13, fontWeight: "400", letterSpacing: 0.1 },
+  largeTitle: {
+    fontSize: 34,
+    lineHeight: 41,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+  },
+  title1: {
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+  },
+  title2: {
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: "700",
+    letterSpacing: -0.3,
+  },
+  title3: {
+    fontSize: 20,
+    lineHeight: 25,
+    fontWeight: "600",
+    letterSpacing: -0.4,
+  },
+  headline: {
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: "600",
+    letterSpacing: -0.4,
+  },
+  body: {
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: "400",
+    letterSpacing: -0.4,
+  },
+  callout: {
+    fontSize: 16,
+    lineHeight: 21,
+    fontWeight: "400",
+    letterSpacing: -0.3,
+  },
+  subhead: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: "400",
+    letterSpacing: -0.2,
+  },
+  footnote: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "400",
+    letterSpacing: -0.1,
+  },
+  caption1: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "400",
+    letterSpacing: 0,
+  },
+  caption2: {
+    fontSize: 11,
+    lineHeight: 13,
+    fontWeight: "400",
+    letterSpacing: 0.1,
+  },
 } satisfies Record<string, TextStyle>;
 
 export type TypeStyle = keyof typeof type;
@@ -227,6 +284,7 @@ export type TypeStyle = keyof typeof type;
 /** Yerden sınırlı stiller için `maxFontSizeMultiplier` değerleri. */
 export const typeMaxScale: Partial<Record<TypeStyle, number>> = {
   display: 1.3,
+  largeTitle: 1.5, // iOS'ta da büyük başlık en büyük boyutlarda sınırlı büyür
   caption2: 1.5,
 };
 

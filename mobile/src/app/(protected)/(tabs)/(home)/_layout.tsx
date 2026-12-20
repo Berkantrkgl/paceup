@@ -20,12 +20,9 @@ const HomeLayout = () => {
         contentStyle: { backgroundColor: colors.background },
       }}
     >
-      <Stack.Screen
-        name="index"
-        options={{
-          headerShown: false,
-        }}
-      />
+      {/* Başlık ekranın içinde (index.tsx). Native büyük başlık bu RN/iOS 26 birleşiminde
+          açılmadı (yalnızca küçük başlık göründü); kaydırınca küçülme sonraki bir adımda. */}
+      <Stack.Screen name="index" options={{ headerShown: false }} />
 
       <Stack.Screen
         name="progress"
