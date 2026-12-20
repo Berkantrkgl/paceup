@@ -101,6 +101,23 @@ async def close_checkpointer() -> None:
         _pool = None
 
 
+class AuthTokens:
+    """İsteğin JWT'leri. config["configurable"] içinde string olarak DEĞİL bu
+    nesneyle taşınır: LangGraph configurable'daki her str/int değeri checkpoint
+    metadata'sına (Postgres JSONB) yazıyor — token'lar düz metin olarak
+    `checkpoints` tablosunda kalıyordu. Nesneler metadata'ya yazılmaz.
+    Mutable: yenilenen access token aynı istekteki sonraki çağrılara geçer."""
+
+    __slots__ = ("access", "refresh")
+
+    def __init__(self, access: Optional[str], refresh: Optional[str]):
+        self.access = access
+        self.refresh = refresh
+
+    def __repr__(self) -> str:  # log'lara token sızmasın
+        return "AuthTokens(<redacted>)"
+
+
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000/api").rstrip("/")
 TOKEN_REFRESH_URL = f"{BACKEND_URL}/token/refresh/"
 HTTP_TIMEOUT = float(os.getenv("BACKEND_HTTP_TIMEOUT", "30"))
@@ -180,10 +197,12 @@ async def call_api(
     config: RunnableConfig,
     data: Optional[Dict] = None,
     params: Optional[Dict] = None,
+    headers: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     configuration = config.get("configurable", {})
-    access_token = configuration.get("user_token")
-    refresh_token = configuration.get("refresh_token")
+    auth: Optional[AuthTokens] = configuration.get("auth")
+    access_token = auth.access if auth else None
+    refresh_token = auth.refresh if auth else None
 
     if not access_token and not refresh_token:
         return {"error": "Authentication Error: no token"}
@@ -197,13 +216,14 @@ async def call_api(
                 access_token = await refresh_access_token(refresh_token)
                 # Yenilenen token'ı config'e geri yaz — aynı SSE oturumundaki
                 # sonraki call_api çağrıları tekrar refresh etmesin.
-                configuration["user_token"] = access_token
+                auth.access = access_token
             except Exception as e:
                 return {"error": f"Session refresh failed: {e}"}
         else:
             return {"error": "Access token expired and no refresh token"}
 
     headers = {
+        **(headers or {}),
         "Authorization": f"Bearer {access_token}",
         "Content-Type": "application/json",
     }
@@ -221,7 +241,7 @@ async def call_api(
                 new_access_token = await refresh_access_token(refresh_token)
             except Exception:
                 return {"error": "Session expired"}
-            configuration["user_token"] = new_access_token
+            auth.access = new_access_token
             headers["Authorization"] = f"Bearer {new_access_token}"
             response = await client.request(
                 method, url, headers=headers, json=data, params=params
@@ -240,6 +260,31 @@ async def call_api(
     except httpx.HTTPError as e:
         logger.error("HTTP error calling %s: %s", endpoint, e)
         return {"error": f"Connection error: {e}"}
+
+
+def internal_usage_signature() -> str:
+    """chatapi → Django kullanım kaydı imzası. İki serviste de bulunan
+    DJANGO_SECRET_KEY'den türetilir (Django: users.views.internal_usage_signature);
+    istemci bilemez, bu yüzden kotayı yalnızca sunucu artırabilir."""
+    import hashlib
+    import hmac
+
+    secret = os.environ["DJANGO_SECRET_KEY"].encode()
+    return hmac.new(secret, b"paceup-internal-token-usage", hashlib.sha256).hexdigest()
+
+
+async def record_token_usage(config: RunnableConfig, tokens_used: int) -> None:
+    if tokens_used <= 0:
+        return
+    result = await call_api(
+        "POST",
+        "/users/record_token_usage/",
+        config,
+        data={"tokens_used": tokens_used},
+        headers={"X-PaceUp-Internal": internal_usage_signature()},
+    )
+    if "error" in result:
+        logger.error("Token usage could not be recorded (%d tokens): %s", tokens_used, result)
 
 
 async def fetch_user_context_data(config: RunnableConfig) -> dict:

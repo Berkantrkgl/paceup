@@ -1,11 +1,14 @@
 from rest_framework import serializers
 from .models import Program, Workout
 from apps.activity.serializers import WorkoutResultSerializer
+from paceupbackend.fields import OwnedPrimaryKeyRelatedField
 
 class WorkoutSerializer(serializers.ModelSerializer):
     result = WorkoutResultSerializer(read_only=True)
     pace_display = serializers.ReadOnlyField()
-    program = serializers.PrimaryKeyRelatedField(queryset=Program.objects.all())
+    program = OwnedPrimaryKeyRelatedField(
+        owner_lookup='user', queryset=Program.objects.all()
+    )
 
     class Meta:
         model = Workout

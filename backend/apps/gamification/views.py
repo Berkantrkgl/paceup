@@ -2,7 +2,9 @@ from rest_framework import viewsets, permissions
 from apps.gamification.models import Achievement
 from apps.gamification.serializers import AchievementSerializer
 
-class AchievementViewSet(viewsets.ModelViewSet):
+# Salt okunur: kayıtlar yalnızca sunucu tarafında (signal/cron) oluşur.
+# Yazılabilir olduğunda başkasının adına Achievement — ve push — üretilebiliyordu.
+class AchievementViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = AchievementSerializer
     permission_classes = [permissions.IsAuthenticated]
 

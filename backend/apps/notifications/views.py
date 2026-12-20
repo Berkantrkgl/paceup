@@ -2,7 +2,9 @@ from rest_framework import viewsets, permissions
 from apps.notifications.models import Notification
 from apps.notifications.serializers import NotificationSerializer
 
-class NotificationViewSet(viewsets.ModelViewSet):
+# Salt okunur: kayıtlar yalnızca sunucu tarafında (signal/cron) oluşur.
+# Yazılabilir olduğunda başkasının adına Notification — ve push — üretilebiliyordu.
+class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = NotificationSerializer
     permission_classes = [permissions.IsAuthenticated]
 

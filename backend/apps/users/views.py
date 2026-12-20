@@ -6,7 +6,7 @@ from jwt import PyJWKClient
 
 from django.db import transaction
 
-from rest_framework import viewsets, permissions, status
+from rest_framework import mixins, viewsets, permissions, status
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_framework.views import APIView
@@ -18,7 +18,24 @@ from google.auth.transport import requests as google_requests
 from apps.users.models import ChatSession, User
 from apps.users.serializers import UserSerializer, TOKEN_LIMIT_FREE
 
+import hashlib
+import hmac
+import logging
 import os
+
+from django.conf import settings
+from django.db.models import F
+from django.db.models.functions import Coalesce
+
+logger = logging.getLogger(__name__)
+
+
+def internal_usage_signature() -> str:
+    """chatapi ile paylaşılan imza (chatapi: helper_functions.internal_usage_signature)."""
+    return hmac.new(
+        settings.SECRET_KEY.encode(), b"paceup-internal-token-usage", hashlib.sha256
+    ).hexdigest()
+
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
 
@@ -32,10 +49,22 @@ APPLE_JWKS_URL = "https://appleid.apple.com/auth/keys"
 _apple_jwk_client = PyJWKClient(APPLE_JWKS_URL)
 
 
-class UserViewSet(viewsets.ModelViewSet):
-    queryset = User.objects.all()
+class UserViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):
+    """Kayıt (POST /users/) + /users/me ve action'lar.
+
+    Liste/detay/güncelle/sil route'ları bilerek yok: ModelViewSet iken herhangi
+    bir oturum açmış kullanıcı herkesi listeleyebiliyor, başkasının hesabını
+    değiştirip silebiliyordu. Kullanıcı kendi hesabına yalnızca /me ile erişir.
+    """
+    queryset = User.objects.all()  # router basename için; erişim get_queryset ile
     serializer_class = UserSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        if not user.is_authenticated:
+            return User.objects.none()
+        return User.objects.filter(pk=user.pk)
 
     def get_permissions(self):
         if self.action == 'create':
@@ -70,8 +99,23 @@ class UserViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['post'], permission_classes=[permissions.IsAuthenticated])
     def update_token_usage(self, request):
-        tokens_used = request.data.get("tokens_used", 0)
+        """Eski istemci uyumluluğu: artık SAYMAZ, yalnızca güncel durumu döner.
 
+        Kullanım eskiden istemcinin bildirdiği sayıyla artıyordu — bildirmeyen
+        bir istemci (ör. curl) ücretsiz kotayı hiç bitirmiyordu. Sayım artık
+        chatapi'den record_token_usage ile geliyor.
+        """
+        return self._token_usage_response(request.user)
+
+    @action(detail=False, methods=['post'], permission_classes=[permissions.IsAuthenticated])
+    def record_token_usage(self, request):
+        """chatapi'nin sunucu tarafı kota sayımı. Yalnızca chatapi'nin bildiği
+        imzayla (DJANGO_SECRET_KEY'den türetilmiş) kabul edilir."""
+        signature = request.headers.get("X-PaceUp-Internal", "")
+        if not hmac.compare_digest(signature, internal_usage_signature()):
+            return Response(status=status.HTTP_403_FORBIDDEN)
+
+        tokens_used = request.data.get("tokens_used", 0)
         if not isinstance(tokens_used, int) or tokens_used <= 0:
             return Response(
                 {"error": "Geçersiz token sayısı"},
@@ -79,17 +123,21 @@ class UserViewSet(viewsets.ModelViewSet):
             )
 
         user = request.user
-
-        # Premium kullanıcılarda sayacı güncelleme
         if not user.is_premium:
-            user.total_tokens_used = (user.total_tokens_used or 0) + tokens_used
-            user.save(update_fields=["total_tokens_used"])
+            # F(): aynı kullanıcının eşzamanlı stream'leri birbirini ezmesin.
+            User.objects.filter(pk=user.pk).update(
+                total_tokens_used=Coalesce(F("total_tokens_used"), 0) + tokens_used
+            )
+            user.refresh_from_db(fields=["total_tokens_used"])
+        return self._token_usage_response(user)
 
-        remaining = None if user.is_premium else max(0, TOKEN_LIMIT_FREE - user.total_tokens_used)
-        can_use = True if user.is_premium else user.total_tokens_used < TOKEN_LIMIT_FREE
+    def _token_usage_response(self, user):
+        used = user.total_tokens_used or 0
+        remaining = None if user.is_premium else max(0, TOKEN_LIMIT_FREE - used)
+        can_use = True if user.is_premium else used < TOKEN_LIMIT_FREE
 
         return Response({
-            "total_tokens_used": user.total_tokens_used if not user.is_premium else None,
+            "total_tokens_used": used if not user.is_premium else None,
             "remaining_tokens": remaining,
             "can_use_chat": can_use,
         })
@@ -133,10 +181,20 @@ class UserViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        ChatSession.objects.update_or_create(
+        # Başka kullanıcıya ait bir thread'i devralmak yasak: eskiden
+        # update_or_create sahibi değiştiriyordu; devralan hesabını silince
+        # gerçek sahibin sohbeti de siliniyordu.
+        session, created = ChatSession.objects.get_or_create(
             thread_id=thread_id,
             defaults={"user": request.user},
         )
+        if not created and session.user_id != request.user.id:
+            return Response(
+                {"error": "Bu sohbet başka bir kullanıcıya ait."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if not created:
+            session.save()  # last_used_at (auto_now) güncellensin
         return Response({"ok": True})
 
     @action(detail=False, methods=['delete'], permission_classes=[permissions.IsAuthenticated])
@@ -238,11 +296,16 @@ class GoogleSignInView(APIView):
                     "redirect_uri": redirect_uri,
                     "grant_type": "authorization_code",
                 },
+                timeout=10,
             )
 
             if token_response.status_code != 200:
+                logger.warning(
+                    "Google token exchange failed: %s %s",
+                    token_response.status_code, token_response.text[:500],
+                )
                 return Response(
-                    {"error": "Google token exchange başarısız.", "details": token_response.json()},
+                    {"error": "Google token exchange başarısız."},
                     status=status.HTTP_401_UNAUTHORIZED,
                 )
 
@@ -266,10 +329,17 @@ class GoogleSignInView(APIView):
         if not email:
             return Response({"error": "Google hesabında email bulunamadı."}, status=status.HTTP_400_BAD_REQUEST)
 
+        # Hesaplar e-postayla eşleştiği için doğrulanmamış bir Google e-postası
+        # o adresin sahibinin PaceUp hesabına giriş demek olurdu.
+        if not idinfo.get("email_verified"):
+            return Response({"error": "Google e-posta adresi doğrulanmamış."}, status=status.HTTP_401_UNAUTHORIZED)
+
         user, created = User.objects.get_or_create(
             email=email,
+            # username verilmez: User.save() boşsa üretip çakışmayı çözüyor.
+            # Burada verilince o kontrol atlanıyor, john@icloud.com girişi
+            # john@gmail.com varken IntegrityError (500) veriyordu.
             defaults={
-                "username": email.split("@")[0],
                 "first_name": first_name,
                 "last_name": last_name,
                 "password": uuid.uuid4().hex,
@@ -345,8 +415,10 @@ class AppleSignInView(APIView):
 
         user, created = User.objects.get_or_create(
             email=email,
+            # username verilmez: User.save() boşsa üretip çakışmayı çözüyor.
+            # Burada verilince o kontrol atlanıyor, john@icloud.com girişi
+            # john@gmail.com varken IntegrityError (500) veriyordu.
             defaults={
-                "username": email.split("@")[0],
                 "first_name": first_name,
                 "last_name": last_name,
                 "password": uuid.uuid4().hex,

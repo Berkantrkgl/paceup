@@ -5,6 +5,14 @@ TOKEN_LIMIT_FREE = 50000
 
 
 class UserSerializer(serializers.ModelSerializer):
+    # Yalnızca kayıtta kullanılır. Eskiden alan hiç yoktu: uygulamanın gönderdiği
+    # şifre sessizce düşüyor, e-postayla kayıt olan kullanıcı bir daha giriş
+    # yapamıyordu. Yayındaki uygulama her 400'ü "bu e-posta kayıtlı olabilir"
+    # diye gösterdiği için kural bilerek gevşek (min 6).
+    password = serializers.CharField(
+        write_only=True, required=False, min_length=6, max_length=128,
+        trim_whitespace=False, style={'input_type': 'password'},
+    )
     pace_display = serializers.ReadOnlyField()
     remaining_reschedules = serializers.SerializerMethodField()
     active_program_id = serializers.SerializerMethodField()
@@ -15,7 +23,7 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = [
             # Identity
-            'id', 'email', 'username', 'first_name', 'last_name', 'phone',
+            'id', 'email', 'password', 'username', 'first_name', 'last_name', 'phone',
             'profile_image', 'date_of_birth', 'gender', 'is_onboarded',
             'tour_home', 'tour_calendar', 'tour_plans', 'tour_profile',
             # Physical
@@ -48,6 +56,29 @@ class UserSerializer(serializers.ModelSerializer):
             'remaining_tokens', 'can_use_chat',
             'is_premium', 'premium_type', 'premium_expires_at', 'premium_will_renew',
         ]
+
+    def validate(self, attrs):
+        if self.instance is None and not attrs.get('password'):
+            raise serializers.ValidationError({'password': 'Şifre zorunlu.'})
+        if self.instance is not None and 'email' in attrs and attrs['email'] != self.instance.email:
+            # E-posta değişimi kapalı: Google/Apple girişi hesabı e-postayla
+            # eşleştirdiği için, başkasının adresine geçmek o kişinin ilk sosyal
+            # girişinde hesabını ele geçirmek demek. Uygulama bu alanı göndermiyor.
+            raise serializers.ValidationError({'email': 'E-posta adresi değiştirilemez.'})
+        return attrs
+
+    def create(self, validated_data):
+        password = validated_data.pop('password')
+        user = User(**validated_data)
+        user.set_password(password)
+        user.save()
+        return user
+
+    def update(self, instance, validated_data):
+        # Şifre /users/me üzerinden değişmez (eski şifre sorulmadan değişim,
+        # çalınmış bir access token'ı kalıcı erişime çevirir).
+        validated_data.pop('password', None)
+        return super().update(instance, validated_data)
 
     def to_representation(self, instance):
         instance.check_premium_status()

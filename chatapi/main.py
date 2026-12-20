@@ -17,10 +17,13 @@ from sse_starlette.sse import EventSourceResponse
 
 from agent.agent import build_workflow
 from agent.utils.helper_functions import (
+    AuthTokens,
+    call_api,
     close_checkpointer,
     close_http_client,
     format_tool_response,
     init_checkpointer,
+    record_token_usage,
 )
 
 logging.basicConfig(
@@ -50,6 +53,18 @@ ALLOWED_UI_TOOLS = {
 
 NOTIFIABLE_BACKEND_TOOLS = {"create_workout_plan"}
 
+MAX_MESSAGE_CHARS = int(os.getenv("MAX_MESSAGE_CHARS", "4000"))
+
+# Stream bitince kullanım kaydı arka planda yazılır; generator iptal edilse de
+# (istemci koptu) görev tamamlansın diye referans burada tutulur.
+_background_tasks: set = set()
+
+
+def _spawn(coro) -> None:
+    task = asyncio.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+
 
 async def verify_token(
     credentials: HTTPAuthorizationCredentials = Depends(security),
@@ -64,6 +79,11 @@ async def verify_token(
         raise HTTPException(status_code=401, detail="Token expired")
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token")
+
+    # Refresh token'lar da aynı anahtarla imzalı; 180 günlük bir refresh token
+    # bearer olarak kabul edilmesin.
+    if payload.get("token_type") != "access":
+        raise HTTPException(status_code=401, detail="Invalid token type")
 
     user_id = payload.get("user_id")
     if not user_id:
@@ -209,14 +229,38 @@ async def stream_chat(
     config = {
         "configurable": {
             "thread_id": inp.thread_id,
-            "user_token": user["token"],
-            "user_id": user["user_id"],
-            "refresh_token": inp.refresh_token,
+            "user_id": str(user["user_id"]),
+            # Nesne olarak: string olsaydı checkpoint metadata'sına yazılırdı.
+            "auth": AuthTokens(user["token"], inp.refresh_token),
         }
     }
+    graph = get_graph()
+
+    if not inp.messages:
+        raise HTTPException(status_code=400, detail="messages is empty")
+    last = inp.messages[-1]
+    if len(extract_text_content(last.get("content", ""))) > MAX_MESSAGE_CHARS:
+        raise HTTPException(status_code=413, detail="Message too long")
+
+    # Thread sahipliği: thread_id istemciden geliyor. Checkpoint metadata'sında
+    # thread'i ilk açan kullanıcının user_id'si var; başkası devam ettiremez.
+    snapshot = await graph.aget_state(config)
+    owner = (snapshot.metadata or {}).get("user_id")
+    if owner is not None and str(owner) != str(user["user_id"]):
+        logger.warning("Thread ownership mismatch: thread=%s", inp.thread_id)
+        raise HTTPException(status_code=403, detail="Thread belongs to another user")
+
+    # Ücretsiz kota sunucuda uygulanır (uygulama da kontrol ediyor, ama API'yi
+    # doğrudan çağıran biri için tek engel burası).
+    me = await call_api("GET", "/users/me/", config)
+    if "error" in me:
+        logger.error("Quota check failed: %s", me.get("error"))
+        raise HTTPException(status_code=503, detail="User service unavailable")
+    if not me.get("can_use_chat", False):
+        raise HTTPException(status_code=402, detail="Free AI quota exhausted")
 
     async def event_generator():
-        graph = get_graph()
+        tokens_used = 0
 
         try:
             last_msg = inp.messages[-1]
@@ -334,6 +378,7 @@ async def stream_chat(
                     usage_metadata = extract_usage_metadata(output)
                     if usage_metadata:
                         usage = normalize_usage(usage_metadata)
+                        tokens_used += usage["total_tokens"]
                         logger.info(
                             "token_usage input=%d output=%d total=%d",
                             usage["input_tokens"],
@@ -400,9 +445,12 @@ async def stream_chat(
 
         except asyncio.CancelledError:
             raise
-        except Exception as e:
+        except Exception:
             logger.exception("Stream error: thread=%s", inp.thread_id)
-            yield {"event": "error", "data": json.dumps({"content": str(e)})}
+            yield {"event": "error", "data": json.dumps({"content": "Bir hata oluştu."})}
+        finally:
+            # Kota sayımı sunucuda: istemcinin bildirdiği sayı artık sayılmıyor.
+            _spawn(record_token_usage(config, tokens_used))
 
     return EventSourceResponse(event_generator())
 

@@ -53,3 +53,7 @@ yarn-error.*
 .DS_Store
 .claude
 CLAUDE.md
+
+# ── Private agent docs — never published (repo is public) ───
+.agents/
+AGENTS.md

@@ -140,7 +140,9 @@ def calculate_duration(pace_seconds: int, distance: float) -> int:
 class CreatePlanInput(BaseModel):
     title: str = Field(..., description="Programın başlığı (Örn: Maraton Yolculuğu)")
     start_date: str = Field(..., description="YYYY-MM-DD formatında başlangıç tarihi")
-    duration_weeks: int = Field(..., description="Programın toplam kaç hafta süreceği")
+    # Uygulama 4–24 hafta sunuyor; sınır yoksa model plan boyunu (ve Sonnet
+    # prompt'unu/çıktısını) keyfi büyütebiliyordu.
+    duration_weeks: int = Field(..., ge=1, le=24, description="Programın toplam kaç hafta süreceği (1-24)")
     description: Optional[str] = Field(default="", description="Kullanıcının hedefi veya özel isteği")
     
     # YENİ PARAMETRELER - LLM bunları chat'ten anlayarak dolduracak
