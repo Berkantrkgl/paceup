@@ -30,8 +30,10 @@ tool_summarizer_llm = ChatBedrockConverse(
 # Plan üretimi için Sonnet — modül load'da bir kez kurulur, her create_workout_plan
 # çağrısında yeniden kurmuyoruz (boto3 client + auth chain init'i pahalı).
 planner_llm = ChatBedrockConverse(
-    model=SONNET_45,
+    model=SONNET_46,
     temperature=0,
+    # 12 haftalık plan ~4.6k çıktı token'ı; 24 hafta varsayılan sınırda kesilirdi.
+    max_tokens=16000,
     region_name=BEDROCK_REGION,
     disable_streaming=True,
 )
