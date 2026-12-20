@@ -121,6 +121,15 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 
+# Paylaşılan cache: DRF throttle sayaçları burada. Varsayılan LocMemCache her
+# gunicorn worker'ına ayrı olduğu için 2 worker'da limit fiilen 2 katıydı.
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+        'LOCATION': os.getenv('DJANGO_CACHE_DIR', '/tmp/paceup-django-cache'),
+    }
+}
+
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'paceupbackend.authentication.RevocableJWTAuthentication',
