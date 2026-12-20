@@ -1,7 +1,21 @@
 from django.contrib import admin
+from django.db import connection
+from django.http import JsonResponse
 from django.urls import path, include
 
+
+def healthz(request):
+    """Docker healthcheck. DB'ye dokunur; /api/ artık kimlik istiyor (401)."""
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+    except Exception:
+        return JsonResponse({"status": "db_unavailable"}, status=503)
+    return JsonResponse({"status": "ok"})
+
+
 urlpatterns = [
+    path('healthz/', healthz),
     path('admin/', admin.site.urls),
 
     # 1. Users & Auth (api/users/, api/token/)

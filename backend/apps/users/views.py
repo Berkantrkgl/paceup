@@ -71,6 +71,11 @@ class UserViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):
             return [permissions.AllowAny()]
         return super().get_permissions()
 
+    def get_throttles(self):
+        # Yalnızca kayıt sınırlı; /me ve diğer action'lar değil.
+        self.throttle_scope = "auth" if self.action == "create" else None
+        return super().get_throttles()
+
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -156,9 +161,10 @@ class UserViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):
             with transaction.atomic():
                 user = User.objects.select_for_update().get(pk=request.user.pk)
                 sync_user_from_revenuecat(user, product_id_hint=product_id)
-        except Exception as e:
+        except Exception:
+            logger.exception("verify_purchase failed for %s", request.user.id)
             return Response(
-                {"error": f"Satın alma doğrulanamadı: {str(e)}"},
+                {"error": "Satın alma doğrulanamadı."},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
 
@@ -245,8 +251,21 @@ class UserViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):
         # 2. LangGraph thread cleanup (best-effort, kendi içinde hata yutar)
         delete_threads(thread_ids)
 
-        # 3. Django user delete — cascade ile ilişkili her şey silinir
-        user.delete()
+        # 3. Profil fotoğrafı S3'te kalmasın (best-effort; hata silmeyi durdurmaz)
+        if user.profile_image:
+            try:
+                user.profile_image.delete(save=False)
+            except Exception:
+                logger.exception("Profile image delete failed for %s", app_user_id)
+
+        # 4. Django tarafı tek transaction: RC webhook ham payload'ları (PII)
+        #    user'a FK ile bağlı değil, cascade'e girmiyor — ayrıca silinir.
+        #    user.delete() cascade ile programs/workouts/results/achievements/
+        #    notifications/chat_sessions'ı siler.
+        from apps.users.models import RevenueCatWebhookEvent
+        with transaction.atomic():
+            RevenueCatWebhookEvent.objects.filter(app_user_id=app_user_id).delete()
+            user.delete()
 
         return Response({"ok": True}, status=status.HTTP_200_OK)
 
@@ -274,8 +293,47 @@ class UserViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):
         return Response({"success": True, "push_token": push_token})
 
 
+def social_sign_in(email, first_name, last_name):
+    """Google/Apple girişi için kullanıcıyı bulur ya da oluşturur, token döner.
+
+    Hesaplar e-postayla eşleşiyor ve e-postayla kayıt doğrulamasız. Sağlayıcı
+    e-postanın sahibini kanıtladığında, mevcut hesapta kayıtla konmuş bir şifre
+    varsa (ya da kayıt şifresiz kalmışsa) o şifre ve önceki tüm token'lar
+    iptal edilir: adresi önceden kaydeden biri hesapta kalamaz. Bedeli: e-posta
+    ile kayıt olup sonra Google/Apple kullanan kişi şifreli girişi kaybeder ve
+    diğer cihazlarından çıkar; sosyal girişle devam eder.
+    """
+    user, created = User.objects.get_or_create(
+        email=email,
+        # username verilmez: User.save() boşsa üretip çakışmayı çözüyor.
+        # Burada verilince o kontrol atlanıyor, john@icloud.com girişi
+        # john@gmail.com varken IntegrityError (500) veriyordu.
+        defaults={
+            "first_name": first_name,
+            "last_name": last_name,
+            "password": uuid.uuid4().hex,
+        },
+    )
+    if created:
+        user.set_unusable_password()
+        user.save(update_fields=["password"])
+    elif user.has_usable_password():
+        user.set_unusable_password()
+        user.revoke_tokens()
+        user.save(update_fields=["password", "tokens_valid_after"])
+        logger.info("Social sign-in took over e-mail account %s; old password and tokens revoked", user.id)
+
+    refresh = RefreshToken.for_user(user)
+    return Response({
+        "access": str(refresh.access_token),
+        "refresh": str(refresh),
+        "created": created,
+    })
+
+
 class GoogleSignInView(APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_scope = "auth"
 
     def post(self, request):
         code = request.data.get("code")
@@ -334,28 +392,7 @@ class GoogleSignInView(APIView):
         if not idinfo.get("email_verified"):
             return Response({"error": "Google e-posta adresi doğrulanmamış."}, status=status.HTTP_401_UNAUTHORIZED)
 
-        user, created = User.objects.get_or_create(
-            email=email,
-            # username verilmez: User.save() boşsa üretip çakışmayı çözüyor.
-            # Burada verilince o kontrol atlanıyor, john@icloud.com girişi
-            # john@gmail.com varken IntegrityError (500) veriyordu.
-            defaults={
-                "first_name": first_name,
-                "last_name": last_name,
-                "password": uuid.uuid4().hex,
-            }
-        )
-
-        if created:
-            user.set_unusable_password()
-            user.save(update_fields=["password"])
-
-        refresh = RefreshToken.for_user(user)
-        return Response({
-            "access": str(refresh.access_token),
-            "refresh": str(refresh),
-            "created": created,
-        })
+        return social_sign_in(email, first_name, last_name)
 
 
 class AppleSignInView(APIView):
@@ -371,6 +408,7 @@ class AppleSignInView(APIView):
     olur — bu tamamen geçerli, normal email gibi saklanır.
     """
     permission_classes = [permissions.AllowAny]
+    throttle_scope = "auth"
 
     def post(self, request):
         identity_token = request.data.get("identity_token")
@@ -413,25 +451,4 @@ class AppleSignInView(APIView):
         first_name = (full_name.get("givenName") or "").strip()
         last_name = (full_name.get("familyName") or "").strip()
 
-        user, created = User.objects.get_or_create(
-            email=email,
-            # username verilmez: User.save() boşsa üretip çakışmayı çözüyor.
-            # Burada verilince o kontrol atlanıyor, john@icloud.com girişi
-            # john@gmail.com varken IntegrityError (500) veriyordu.
-            defaults={
-                "first_name": first_name,
-                "last_name": last_name,
-                "password": uuid.uuid4().hex,
-            },
-        )
-
-        if created:
-            user.set_unusable_password()
-            user.save(update_fields=["password"])
-
-        refresh = RefreshToken.for_user(user)
-        return Response({
-            "access": str(refresh.access_token),
-            "refresh": str(refresh),
-            "created": created,
-        })
+        return social_sign_in(email, first_name, last_name)

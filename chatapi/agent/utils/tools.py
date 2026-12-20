@@ -305,14 +305,15 @@ MÜSAİT SLOTLAR:
   ]
 }}"""
 
-    logger.info(f"📋 Planner Prompt:\n{system_prompt}")
+    # DEBUG: prompt kullanıcının boy/kilo/cinsiyet/sakatlık bilgilerini içerir.
+    logger.debug(f"📋 Planner Prompt:\n{system_prompt}")
 
     # --- ADIM 6: AI ÇAĞRISI ---
     try:
         response = await planner_llm.ainvoke(system_prompt)
         ai_data = extract_json_from_llm_response(response.content)
         raw_workouts = ai_data.get("workouts", [])
-        logger.info(f"🤖 Planner LLM Çıktısı ({len(raw_workouts)} antrenman): {json.dumps(raw_workouts, ensure_ascii=False, indent=2)}")
+        logger.debug(f"🤖 Planner LLM Çıktısı ({len(raw_workouts)} antrenman): {json.dumps(raw_workouts, ensure_ascii=False, indent=2)}")
     except ValueError as e:
         logger.error(f"❌ AI JSON Parse Hatası: {e}")
         return "HATA: AI planı geçerli bir formatta oluşturamadı."

@@ -73,5 +73,14 @@ class PlanInputTests(unittest.TestCase):
                 CreatePlanInput(**self.base(bad))
 
 
+class RateLimitTests(unittest.TestCase):
+    def test_limit_per_user(self):
+        main._recent_requests.clear()
+        for _ in range(main.CHAT_RATE_LIMIT):
+            self.assertFalse(main.rate_limited("u-rl"))
+        self.assertTrue(main.rate_limited("u-rl"))
+        self.assertFalse(main.rate_limited("someone-else"))
+
+
 if __name__ == "__main__":
     unittest.main()

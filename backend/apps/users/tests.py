@@ -176,3 +176,94 @@ class TokenUsageTests(SecurityTestCase):
         res = self.client.post(url, {"tokens_used": TOKEN_LIMIT_FREE}, format="json", HTTP_X_PACEUP_INTERNAL=sig)
         self.assertFalse(res.data["can_use_chat"])
         self.assertFalse(self.client.get("/api/users/me/").data["can_use_chat"])
+
+
+class SocialTakeoverTests(APITestCase):
+    """E-postayla önceden kayıt olan biri, gerçek sahip Google ile girince hesapta kalamaz."""
+
+    def google(self, email):
+        info = {"email": email, "email_verified": True}
+        with mock.patch("apps.users.views.google_id_token.verify_oauth2_token", return_value=info):
+            return self.client.post("/api/auth/google/", {"id_token": "t"}, format="json")
+
+    def test_pre_registered_password_and_tokens_are_revoked(self):
+        squatter = make_user("victim@example.com")
+        old = RefreshToken.for_user(squatter)
+        old_access = str(old.access_token)  # .access_token her çağrıda yeni token üretir
+        import time; time.sleep(1.1)  # iat saniye çözünürlüğünde
+
+        res = self.google("victim@example.com")
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(res.data["created"])
+
+        squatter.refresh_from_db()
+        self.assertFalse(squatter.has_usable_password())
+        # eski access ve refresh token'lar artık geçmiyor
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {old_access}")
+        self.assertEqual(self.client.get("/api/users/me/").status_code, 401)
+        self.client.credentials()
+        self.assertEqual(self.client.post("/api/token/refresh/", {"refresh": str(old)}, format="json").status_code, 401)
+        # sosyal girişin verdiği yeni token'lar çalışıyor
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {res.data['access']}")
+        self.assertEqual(self.client.get("/api/users/me/").status_code, 200)
+        self.client.credentials()
+        self.assertEqual(self.client.post("/api/token/refresh/", {"refresh": res.data["refresh"]}, format="json").status_code, 200)
+
+    def test_social_only_account_is_left_alone(self):
+        self.google("social@example.com")
+        user = User.objects.get(email="social@example.com")
+        self.assertIsNone(user.tokens_valid_after)
+        self.google("social@example.com")
+        user.refresh_from_db()
+        self.assertIsNone(user.tokens_valid_after)
+
+    def test_existing_sessions_without_cutoff_keep_working(self):
+        user = make_user("plain@example.com")
+        refresh = RefreshToken.for_user(user)
+        self.assertEqual(self.client.post("/api/token/refresh/", {"refresh": str(refresh)}, format="json").status_code, 200)
+
+
+class AccountDeletionTests(SecurityTestCase):
+    def test_deletes_revenuecat_payloads(self):
+        from apps.users.models import RevenueCatWebhookEvent
+        RevenueCatWebhookEvent.objects.create(event_id="e1", event_type="X", app_user_id=str(self.alice.id), raw_payload={"email": "a"})
+        RevenueCatWebhookEvent.objects.create(event_id="e2", event_type="X", app_user_id=str(self.bob.id), raw_payload={})
+        with mock.patch("apps.users.revenuecat.delete_revenuecat_customer"), \
+             mock.patch("apps.users.langgraph_cleanup.delete_threads"), \
+             mock.patch.object(User, "check_premium_status"):
+            res = self.client.delete("/api/users/destroy_account/")
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(User.objects.filter(pk=self.alice.pk).exists())
+        self.assertEqual(list(RevenueCatWebhookEvent.objects.values_list("event_id", flat=True)), ["e2"])
+
+
+class HardeningTests(APITestCase):
+    def test_healthz_is_public(self):
+        self.assertEqual(self.client.get("/healthz/").status_code, 200)
+
+    def test_api_root_needs_auth(self):
+        self.assertEqual(self.client.get("/api/").status_code, 401)
+
+    def test_login_is_throttled_per_ip(self):
+        from django.core.cache import cache
+        cache.clear()
+        codes = [
+            self.client.post("/api/token/", {"email": "x@example.com", "password": "nope"}, format="json").status_code
+            for _ in range(12)
+        ]
+        self.assertIn(429, codes)
+        self.assertEqual(codes[0], 401)
+        cache.clear()
+
+    def test_profile_image_rejects_non_images_and_big_files(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.users.serializers import UserSerializer
+        user = make_user("img@example.com")
+        s = UserSerializer(user, data={"profile_image": SimpleUploadedFile("x.exe", b"MZ")}, partial=True)
+        self.assertFalse(s.is_valid())
+        s = UserSerializer()
+        big = SimpleUploadedFile("big.jpg", b"0" * (5 * 1024 * 1024 + 1))
+        with self.assertRaises(Exception):
+            s.validate_profile_image(big)
+        ok = SimpleUploadedFile("Ahmet Yılmaz kimlik.JPG", b"0")
+        self.assertRegex(s.validate_profile_image(ok).name, r"^[0-9a-f]{32}\.jpg$")

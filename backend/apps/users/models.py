@@ -77,6 +77,8 @@ class User(AbstractUser):
 
     # Notification fiels
     push_token = models.CharField(max_length=255, blank=True, null=True)
+    # Bu andan önce üretilmiş JWT'ler geçersiz (paceupbackend.authentication).
+    tokens_valid_after = models.DateTimeField(blank=True, null=True)
     timezone = models.CharField(max_length=50, default='UTC')
     preferred_reminder_time = models.TimeField(default='09:00:00')
     notification_workout_reminder = models.BooleanField(default=True)
@@ -92,6 +94,11 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.email
+
+    def revoke_tokens(self):
+        """Bu kullanıcıya şimdiye kadar verilmiş tüm access/refresh token'ları geçersiz kılar."""
+        from django.utils import timezone
+        self.tokens_valid_after = timezone.now()
 
     def save(self, *args, **kwargs):
         if not self.username:

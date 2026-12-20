@@ -123,8 +123,26 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
-    )
+        'paceupbackend.authentication.RevocableJWTAuthentication',
+    ),
+    # Varsayılan kapalı: izin vermeyi unutan yeni bir view herkese açık olmasın.
+    'DEFAULT_PERMISSION_CLASSES': (
+        'rest_framework.permissions.IsAuthenticated',
+    ),
+    # Yalnızca throttle_scope tanımlayan view'lar (giriş/kayıt) sınırlanır.
+    'DEFAULT_THROTTLE_CLASSES': (
+        'rest_framework.throttling.ScopedRateThrottle',
+    ),
+    'DEFAULT_THROTTLE_RATES': {
+        'auth': os.getenv('AUTH_THROTTLE_RATE', '10/min'),
+    },
+    # Caddy önde: istemci IP'si X-Forwarded-For'un son girdisi. Bu olmadan
+    # bütün istekler Caddy'nin IP'sinden geliyor görünür ve limit global olur.
+    'NUM_PROXIES': 1,
+    'DEFAULT_RENDERER_CLASSES': (
+        ('rest_framework.renderers.JSONRenderer',)
+        + (('rest_framework.renderers.BrowsableAPIRenderer',) if DEBUG else ())
+    ),
 }
 
 
@@ -140,6 +158,7 @@ SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=180),
     'ROTATE_REFRESH_TOKENS': True,
+    'TOKEN_REFRESH_SERIALIZER': 'paceupbackend.authentication.RevocableTokenRefreshSerializer',
 }
 
 

@@ -55,6 +55,27 @@ NOTIFIABLE_BACKEND_TOOLS = {"create_workout_plan"}
 
 MAX_MESSAGE_CHARS = int(os.getenv("MAX_MESSAGE_CHARS", "4000"))
 
+# Kullanıcı başına istek sınırı (premium dahil — her istek Bedrock maliyeti).
+# Süreç içi: uvicorn worker başına tutulur, 2 worker ile gerçek tavan ~2x.
+CHAT_RATE_LIMIT = int(os.getenv("CHAT_RATE_LIMIT_PER_MIN", "20"))
+_recent_requests: dict = {}
+
+
+def rate_limited(user_id: str) -> bool:
+    import time
+
+    now = time.monotonic()
+    window = [t for t in _recent_requests.get(user_id, ()) if now - t < 60]
+    if len(window) >= CHAT_RATE_LIMIT:
+        _recent_requests[user_id] = window
+        return True
+    window.append(now)
+    _recent_requests[user_id] = window
+    if len(_recent_requests) > 10_000:  # bellek sınırı: eski kullanıcıları at
+        for uid in [u for u, ts in _recent_requests.items() if not ts or now - ts[-1] >= 60]:
+            _recent_requests.pop(uid, None)
+    return False
+
 # Stream bitince kullanım kaydı arka planda yazılır; generator iptal edilse de
 # (istemci koptu) görev tamamlansın diye referans burada tutulur.
 _background_tasks: set = set()
@@ -236,6 +257,8 @@ async def stream_chat(
     }
     graph = get_graph()
 
+    if rate_limited(str(user["user_id"])):
+        raise HTTPException(status_code=429, detail="Too many requests")
     if not inp.messages:
         raise HTTPException(status_code=400, detail="messages is empty")
     last = inp.messages[-1]

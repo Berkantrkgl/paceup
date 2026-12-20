@@ -4,6 +4,10 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from .views import UserViewSet, GoogleSignInView, AppleSignInView
 from .webhooks import revenuecat_webhook
 
+class ThrottledTokenObtainPairView(TokenObtainPairView):
+    throttle_scope = "auth"  # şifre deneme sınırı (IP başına)
+
+
 router = DefaultRouter()
 router.register(r'users', UserViewSet)
 
@@ -13,7 +17,7 @@ urlpatterns = [
     
     # JWT Auth URL'leri (api/token/...)
     # Kullanıcı yönetimi ile token yönetimi genelde yan yana durur
-    path('token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
+    path('token/', ThrottledTokenObtainPairView.as_view(), name='token_obtain_pair'),
     path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
 
     # Google Sign-In

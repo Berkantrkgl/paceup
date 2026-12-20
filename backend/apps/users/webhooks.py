@@ -1,3 +1,4 @@
+import hmac
 """RevenueCat webhook handler.
 
 RevenueCat docs: https://www.revenuecat.com/docs/integrations/webhooks
@@ -46,7 +47,7 @@ def revenuecat_webhook(request):
         return Response({"error": "server misconfigured"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     received = request.headers.get("Authorization", "")
-    if received != expected:
+    if not hmac.compare_digest(received.encode(), expected.encode()):
         logger.warning("RevenueCat webhook auth başarısız")
         return Response({"error": "unauthorized"}, status=status.HTTP_401_UNAUTHORIZED)
 

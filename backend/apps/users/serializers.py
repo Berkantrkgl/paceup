@@ -1,3 +1,6 @@
+import os
+import uuid
+
 from rest_framework import serializers
 from .models import User
 
@@ -57,6 +60,22 @@ class UserSerializer(serializers.ModelSerializer):
             'is_premium', 'premium_type', 'premium_expires_at', 'premium_will_renew',
         ]
 
+    MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024
+    ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
+
+    def validate_profile_image(self, value):
+        if value is None:
+            return value
+        if value.size > self.MAX_PROFILE_IMAGE_BYTES:
+            raise serializers.ValidationError("Fotoğraf en fazla 5 MB olabilir.")
+        ext = os.path.splitext(value.name)[1].lower()
+        if ext not in self.ALLOWED_IMAGE_EXTS:
+            raise serializers.ValidationError("Desteklenmeyen dosya türü.")
+        # Bucket herkese açık okunuyor: orijinal dosya adı (çoğu zaman kişisel
+        # bilgi içerir, tahmin edilebilir) yerine rastgele ad.
+        value.name = f"{uuid.uuid4().hex}{ext}"
+        return value
+
     def validate(self, attrs):
         if self.instance is None and not attrs.get('password'):
             raise serializers.ValidationError({'password': 'Şifre zorunlu.'})
@@ -78,7 +97,15 @@ class UserSerializer(serializers.ModelSerializer):
         # Şifre /users/me üzerinden değişmez (eski şifre sorulmadan değişim,
         # çalınmış bir access token'ı kalıcı erişime çevirir).
         validated_data.pop('password', None)
-        return super().update(instance, validated_data)
+        old_image = instance.profile_image if 'profile_image' in validated_data else None
+        old_name = old_image.name if old_image else None
+        user = super().update(instance, validated_data)
+        if old_name and old_name != (user.profile_image.name if user.profile_image else None):
+            try:
+                old_image.storage.delete(old_name)  # eski fotoğraf S3'te birikmesin
+            except Exception:
+                pass
+        return user
 
     def to_representation(self, instance):
         instance.check_premium_status()

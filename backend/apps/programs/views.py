@@ -2,12 +2,16 @@ import datetime
 from datetime import timedelta
 from django.utils import timezone
 from django.db import transaction
+import logging
+
 from rest_framework import viewsets, permissions, status
 from rest_framework.response import Response
 from rest_framework.decorators import action
 
 from apps.programs.models import Program, Workout
 from apps.programs.serializers import ProgramSerializer, WorkoutSerializer
+
+logger = logging.getLogger(__name__)
 
 class ProgramViewSet(viewsets.ModelViewSet):
     serializer_class = ProgramSerializer
@@ -31,8 +35,9 @@ class ProgramViewSet(viewsets.ModelViewSet):
                 program_to_activate.save()
 
             return Response({"status": "success", "message": f"'{program_to_activate.title}' aktif edildi."}, status=200)
-        except Exception as e:
-            return Response({"error": str(e)}, status=500)
+        except Exception:
+            logger.exception("Program action failed")
+            return Response({"error": "Beklenmeyen bir hata oluştu."}, status=500)
 
     @action(detail=False, methods=['post'], url_path='create_ai_plan')
     def create_ai_plan(self, request):
@@ -89,10 +94,11 @@ class ProgramViewSet(viewsets.ModelViewSet):
                 "message": "Yeni plan aktif edildi."
             }, status=201)
 
-        except Exception as e:
+        except Exception:
             import traceback
             traceback.print_exc()
-            return Response({"error": str(e)}, status=500)
+            logger.exception("Program action failed")
+            return Response({"error": "Beklenmeyen bir hata oluştu."}, status=500)
         
     @action(detail=True, methods=['post'], url_path='reschedule')
     def reschedule(self, request, pk=None):
