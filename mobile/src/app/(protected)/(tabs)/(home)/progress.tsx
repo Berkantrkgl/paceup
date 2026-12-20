@@ -8,7 +8,6 @@ import React, {
   useState,
 } from "react";
 import {
-  ActivityIndicator,
   Dimensions,
   Pressable,
   RefreshControl,
@@ -23,6 +22,7 @@ import { useTheme } from "@/theme/ThemeContext";
 import { useThemedStyles } from "@/theme/useThemedStyles";
 import type { Theme } from "@/theme/tokens";
 import { AuthContext } from "@/utils/authContext";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
 
 const { width } = Dimensions.get("window");
 
@@ -214,7 +214,7 @@ const ProgressScreen = () => {
           { justifyContent: "center", alignItems: "center" },
         ]}
       >
-        <ActivityIndicator size="large" color={colors.accent} />
+        <PaceSpinner size="large" color={colors.accent} />
       </View>
     );
   }

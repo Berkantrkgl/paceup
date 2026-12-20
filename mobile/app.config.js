@@ -53,7 +53,7 @@ module.exports = {
     },
     android: {
       adaptiveIcon: {
-        backgroundColor: "#0D0D0D",
+        backgroundColor: "#FF4501",
         foregroundImage: "./src/assets/images/android-icon-foreground.png",
         backgroundImage: "./src/assets/images/android-icon-background.png",
         monochromeImage: "./src/assets/images/android-icon-monochrome.png",
@@ -86,7 +86,8 @@ module.exports = {
         "expo-splash-screen",
         {
           image: "./src/assets/images/splash-icon.png",
-          imageWidth: 280,
+          // PaceSpinner'ın açılış boyuyla aynı (_layout.tsx): tavşan yerinde zıplamaya başlar
+          imageWidth: 120,
           resizeMode: "contain",
           backgroundColor: "#0D0D0D",
           dark: {

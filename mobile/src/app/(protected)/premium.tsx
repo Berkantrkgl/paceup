@@ -12,7 +12,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useContext, useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Linking,
   ScrollView,
@@ -22,6 +21,7 @@ import {
 } from "react-native";
 import type { PurchasesPackage } from "react-native-purchases";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
 
 // ============================================================
 // PLAN METADATA
@@ -286,7 +286,7 @@ export default function PremiumScreen() {
         <Text style={styles.planSectionTitle}>Plan Seç</Text>
         {packagesLoading ? (
           <View style={styles.packagesLoading}>
-            <ActivityIndicator color={colors.accent} />
+            <PaceSpinner color={colors.accent} />
           </View>
         ) : packagesError ? (
           <View style={styles.packagesError}>
@@ -395,7 +395,7 @@ export default function PremiumScreen() {
           activeOpacity={0.85}
         >
           {loading ? (
-            <ActivityIndicator color={colors.text.inverse} />
+            <PaceSpinner color={colors.text.inverse} />
           ) : success ? (
             <View style={styles.ctaBtnInner}>
               <Ionicons
@@ -424,7 +424,7 @@ export default function PremiumScreen() {
           style={styles.restoreBtn}
         >
           {restoring ? (
-            <ActivityIndicator color={colors.text.secondary} size="small" />
+            <PaceSpinner color={colors.text.secondary} size="small" />
           ) : (
             <Text style={styles.restoreText}>Satın Alımları Geri Yükle</Text>
           )}

@@ -13,7 +13,6 @@ import React, {
   useState,
 } from "react";
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -49,6 +48,7 @@ import type { Theme } from "@/theme/tokens";
 import { useThemedStyles } from "@/theme/useThemedStyles";
 import { AuthContext } from "@/utils/authContext";
 import { registerForPushNotifications } from "@/utils/notifications";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
 
 type Load = "loading" | "ready" | "error";
 
@@ -346,10 +346,7 @@ export default function HomeScreen() {
         </View>
 
         {load === "loading" ? (
-          <ActivityIndicator
-            color={colors.text.secondary}
-            style={styles.loader}
-          />
+          <PaceSpinner color={colors.text.secondary} style={styles.loader} />
         ) : load === "error" && !program ? (
           <View style={styles.block}>
             <AppText variant="body" color={colors.text.secondary}>

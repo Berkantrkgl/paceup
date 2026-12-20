@@ -3,7 +3,6 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React, { useContext, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Image,
   Keyboard,
@@ -20,6 +19,7 @@ import { useTheme } from "@/theme/ThemeContext";
 import { useThemedStyles } from "@/theme/useThemedStyles";
 import type { Theme } from "@/theme/tokens";
 import { AuthContext } from "@/utils/authContext";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
 
 const RegisterScreen = () => {
   const router = useRouter();
@@ -224,7 +224,7 @@ const RegisterScreen = () => {
               style={styles.registerBtnGradient}
             >
               {isLoading ? (
-                <ActivityIndicator color={colors.text.inverse} />
+                <PaceSpinner color={colors.text.inverse} />
               ) : (
                 <Text style={styles.registerBtnText}>Hesap Oluştur</Text>
               )}

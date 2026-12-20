@@ -3,7 +3,6 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useContext, useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -20,6 +19,7 @@ import { useTheme } from "@/theme/ThemeContext";
 import { useThemedStyles } from "@/theme/useThemedStyles";
 import type { Theme, ThemeColors } from "@/theme/tokens";
 import { AuthContext } from "@/utils/authContext";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
 
 // --- DATE HELPER ---
 const getLocalDateString = (date: Date = new Date()) => {
@@ -304,7 +304,7 @@ const WorkoutDetail = () => {
   if (isLoading) {
     return (
       <View style={[styles.container, styles.centered]}>
-        <ActivityIndicator size="large" color={colors.accent} />
+        <PaceSpinner size="large" color={colors.accent} />
       </View>
     );
   }
@@ -667,7 +667,7 @@ const WorkoutDetail = () => {
                 disabled={isProcessing}
               >
                 {isProcessing ? (
-                  <ActivityIndicator color={colors.text.inverse} size="small" />
+                  <PaceSpinner color={colors.text.inverse} size="small" />
                 ) : (
                   <Text style={styles.saveButtonText}>Kaydet</Text>
                 )}

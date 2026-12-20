@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import React, { useContext, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Animated,
   Image,
@@ -34,6 +33,7 @@ import type { Theme, ThemeColors } from "@/theme/tokens";
 import { AuthContext } from "@/utils/authContext";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback } from "react";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
 
 // ============================================================
 // SABİTLER
@@ -790,7 +790,7 @@ const ProfileScreen = () => {
                 </View>
               )}
               {uploading && (
-                <ActivityIndicator
+                <PaceSpinner
                   size="small"
                   color={colors.accent}
                   style={StyleSheet.absoluteFill}

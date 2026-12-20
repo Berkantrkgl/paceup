@@ -8,6 +8,7 @@ const tr = {
     min: "dk",
     retry: "Tekrar dene",
     cancel: "Vazgeç",
+    loading: "Yükleniyor",
   },
   tabs: {
     home: "Ana Sayfa",

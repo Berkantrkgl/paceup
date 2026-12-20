@@ -7,7 +7,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { Picker } from "@react-native-picker/picker";
 import React, { useContext, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Modal,
@@ -17,6 +16,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
 
 const generateNumberRange = (start: number, end: number, suffix: string) => {
   const options = [];
@@ -436,7 +436,7 @@ export const RunnerProfileTool = ({
         disabled={isSaving}
       >
         {isSaving ? (
-          <ActivityIndicator size="small" color={colors.text.inverse} />
+          <PaceSpinner size="small" color={colors.text.inverse} />
         ) : (
           <>
             <Text style={styles.btnText}>Onayla ve Devam Et</Text>

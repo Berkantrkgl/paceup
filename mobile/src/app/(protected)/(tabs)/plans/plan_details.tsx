@@ -7,7 +7,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams } from "expo-router";
 import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   LayoutAnimation,
   Platform,
   Pressable,
@@ -16,6 +15,7 @@ import {
   UIManager,
   View,
 } from "react-native";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
 
 if (
   Platform.OS === "android" &&
@@ -154,7 +154,7 @@ const PlanDetailsScreen = () => {
   if (isLoading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={colors.accent} />
+        <PaceSpinner size="large" color={colors.accent} />
       </View>
     );
   }

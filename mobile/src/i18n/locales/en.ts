@@ -8,6 +8,7 @@ const en: Messages = {
     min: "min",
     retry: "Try again",
     cancel: "Cancel",
+    loading: "Loading",
   },
   tabs: {
     home: "Home",

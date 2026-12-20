@@ -1,0 +1,11 @@
+// brand/build_logo.py üretir — elle düzenlemeyin.
+// PaceUp tavşanı, 256×256 tuvalde ortalanmış; fill-rule nonzero.
+export const HARE_VIEWBOX = 256;
+export const HARE_PATH =
+  "M144.88 127.21A17 17 0 0 0 171.67 106.28L115.03 33.78A17 17 0 0 0 88.24 54.72L144.88 127.21ZM96.88 139.21A17 17 0 0 0 123.67 118.28L78.12 59.97A17 17 0 0 0 51.32 80.9L96.88 139.21ZM208.28 160.75A60 60 0 0 0 88.28 160.75A60 60 0 0 0 208.28 160.75ZM184.28 150.75A10 10 0 0 1 164.28 150.75A10 10 0 0 1 184.28 150.75Z";
+// Küçük boy kesimi (≤ 24 pt): kalın kulak, geniş aralık, büyük göz.
+export const HARE_PATH_SMALL =
+  "M144.65 127.52A21 21 0 0 0 177.75 101.67L126.03 35.47A21 21 0 0 0 92.94 61.33L144.65 127.52ZM88.65 141.52A21 21 0 0 0 121.75 115.67L82.35 65.23A21 21 0 0 0 49.25 91.09L88.65 141.52ZM211.2 156.59A64 64 0 0 0 83.2 156.59A64 64 0 0 0 211.2 156.59ZM189.2 146.59A13 13 0 0 1 163.2 146.59A13 13 0 0 1 189.2 146.59Z";
+// Kafanın alt kenarı (zıplama gölgesi buraya oturur).
+export const HARE_BASELINE = 220.7;
+export const HARE_HEAD_CX = 148.3;

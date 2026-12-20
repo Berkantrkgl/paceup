@@ -3,7 +3,6 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect } from "expo-router";
 import React, { useCallback, useContext, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
   RefreshControl,
@@ -18,6 +17,7 @@ import { useTheme } from "@/theme/ThemeContext";
 import { useThemedStyles } from "@/theme/useThemedStyles";
 import type { Theme } from "@/theme/tokens";
 import { AuthContext } from "@/utils/authContext";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
 
 const PlansScreen = () => {
   const { getValidToken, refreshUserData } = useContext(AuthContext);
@@ -409,7 +409,7 @@ const PlansScreen = () => {
 
       {isLoading && (
         <View style={styles.loadingOverlay}>
-          <ActivityIndicator size="large" color={colors.accent} />
+          <PaceSpinner size="large" color={colors.accent} />
         </View>
       )}
 

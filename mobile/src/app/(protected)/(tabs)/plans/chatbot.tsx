@@ -2,7 +2,6 @@ import { API_URL, FASTAPI_URL } from "@/constants/Config";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Animated,
   Easing,
   FlatList,
@@ -32,6 +31,7 @@ import { PlanConfirmationTool } from "@/components/chat/tools/PlanConfirmationTo
 import { ProgramSetupTool } from "@/components/chat/tools/ProgramSetupTool";
 import { RunnerProfileTool } from "@/components/chat/tools/RunnerProfileTool";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
 
 // ============================================================
 // 💬 SABİTLER
@@ -620,7 +620,7 @@ const ChatbotScreen = () => {
             <Ionicons name="sparkles" size={16} color={colors.accent} />
           </View>
           <View style={[styles.bubble, styles.bubbleAi]}>
-            <ActivityIndicator size="small" color={colors.accent} />
+            <PaceSpinner size="small" color={colors.accent} />
           </View>
         </View>
       );

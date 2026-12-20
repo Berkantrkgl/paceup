@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useContext, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Animated,
   Dimensions,
@@ -20,6 +19,7 @@ import { useTheme } from "@/theme/ThemeContext";
 import { useThemedStyles } from "@/theme/useThemedStyles";
 import type { Theme } from "@/theme/tokens";
 import { AuthContext } from "@/utils/authContext";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
 
 const { width } = Dimensions.get("window");
 
@@ -465,7 +465,7 @@ const OnboardingScreen = () => {
             style={styles.nextButton}
           >
             {isSaving ? (
-              <ActivityIndicator color={colors.text.inverse} />
+              <PaceSpinner color={colors.text.inverse} />
             ) : (
               <>
                 <Text style={styles.nextButtonText}>

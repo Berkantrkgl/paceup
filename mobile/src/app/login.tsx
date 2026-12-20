@@ -3,7 +3,6 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Link } from "expo-router";
 import React, { useContext, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Image,
   Keyboard,
   Platform,
@@ -19,6 +18,7 @@ import { useTheme } from "@/theme/ThemeContext";
 import { useThemedStyles } from "@/theme/useThemedStyles";
 import type { Theme } from "@/theme/tokens";
 import { AuthContext } from "@/utils/authContext";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
 
 const LoginScreen = () => {
   const { logIn, googleSignIn, appleSignIn } = useContext(AuthContext);
@@ -167,7 +167,7 @@ const LoginScreen = () => {
               style={styles.loginBtnGradient}
             >
               {isLoading ? (
-                <ActivityIndicator color={colors.text.inverse} />
+                <PaceSpinner color={colors.text.inverse} />
               ) : (
                 <Text style={styles.loginBtnText}>Giriş Yap</Text>
               )}

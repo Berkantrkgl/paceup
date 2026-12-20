@@ -1,18 +1,21 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
+import Svg, { Path } from "react-native-svg";
 
 import { useTheme } from "@/theme/ThemeContext";
 
-import { AppText } from "./AppText";
+import { HARE_PATH, HARE_PATH_SMALL, HARE_VIEWBOX } from "./hareMark";
 
 /**
- * Pacer'ın işareti. Yeni logo gelene kadar beyaz disk üstünde kalın "P".
+ * Pacer'ın işareti: logodaki tavşan, beyaz disk üstünde koyu.
+ * (Atletizmde tempoyu tutan koşucuya "tavşan" denir.)
  * Turuncu değil: turuncu yalnızca aksiyonlar için.
  */
 export const PACER_AVATAR_SIZE = 28;
 
 export function PacerAvatar({ size = PACER_AVATAR_SIZE }: { size?: number }) {
   const { colors } = useTheme();
+  const mark = size * 0.78;
   return (
     <View
       importantForAccessibility="no-hide-descendants"
@@ -27,18 +30,16 @@ export function PacerAvatar({ size = PACER_AVATAR_SIZE }: { size?: number }) {
         },
       ]}
     >
-      <AppText
-        variant="headline"
-        color={colors.background}
-        allowFontScaling={false}
-        style={{
-          fontSize: size * 0.52,
-          lineHeight: size * 0.62,
-          fontWeight: "900",
-        }}
+      <Svg
+        width={mark}
+        height={mark}
+        viewBox={`0 0 ${HARE_VIEWBOX} ${HARE_VIEWBOX}`}
       >
-        P
-      </AppText>
+        <Path
+          d={size <= 40 ? HARE_PATH_SMALL : HARE_PATH}
+          fill={colors.background}
+        />
+      </Svg>
     </View>
   );
 }

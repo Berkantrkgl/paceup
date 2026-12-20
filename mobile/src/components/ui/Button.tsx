@@ -1,18 +1,13 @@
 import { SymbolView, type SFSymbol } from "expo-symbols";
 import React from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { Pressable, StyleSheet, View, type ViewStyle } from "react-native";
 
 import { useTheme } from "@/theme/ThemeContext";
 import type { Theme } from "@/theme/tokens";
 import { useThemedStyles } from "@/theme/useThemedStyles";
 
 import { AppText } from "./AppText";
+import { PaceSpinner } from "./PaceSpinner";
 
 type Props = {
   label: string;
@@ -58,7 +53,7 @@ export function Button({
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={fg} />
+        <PaceSpinner color={fg} accessibilityLabel={label} />
       ) : (
         <View style={styles.row}>
           {icon ? (

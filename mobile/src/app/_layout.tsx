@@ -8,7 +8,8 @@ import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import "fast-text-encoding";
 import React, { useContext, useEffect } from "react";
-import { ActivityIndicator, Image, Platform, View } from "react-native";
+import { Platform, View } from "react-native";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
 
 // Navigasyon Mantığını İçeren Alt Bileşen
 function RootLayoutNav() {
@@ -33,12 +34,9 @@ function RootLayoutNav() {
           backgroundColor: colors.background,
         }}
       >
-        <Image
-          source={require("@/assets/images/splash-icon.png")}
-          style={{ width: 120, height: 120, marginBottom: 24 }}
-          resizeMode="contain"
-        />
-        <ActivityIndicator size="large" color={colors.accent} />
+        {/* Native splash ile aynı boy ve yer (app.config.js → imageWidth 120):
+            tavşan duran logodan zıplayan spinner'a kesintisiz geçer. */}
+        <PaceSpinner size={120} color={colors.accent} />
       </View>
     );
   }

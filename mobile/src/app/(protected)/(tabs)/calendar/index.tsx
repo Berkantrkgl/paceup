@@ -15,7 +15,6 @@ import React, {
   useState,
 } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Dimensions,
   FlatList,
@@ -36,6 +35,7 @@ import { useTheme } from "@/theme/ThemeContext";
 import { useThemedStyles } from "@/theme/useThemedStyles";
 import type { Theme, ThemeColors } from "@/theme/tokens";
 import { AuthContext } from "@/utils/authContext";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
 
 const { width } = Dimensions.get("window");
 const CELL_WIDTH = (width - 40) / 7;
@@ -1179,7 +1179,7 @@ const CalendarScreen = () => {
                 disabled={!selectedRescheduleDate || isRescheduling}
               >
                 {isRescheduling ? (
-                  <ActivityIndicator color={colors.text.inverse} size="small" />
+                  <PaceSpinner color={colors.text.inverse} size="small" />
                 ) : (
                   <Text style={styles.modalConfirmText}>Ertele</Text>
                 )}
