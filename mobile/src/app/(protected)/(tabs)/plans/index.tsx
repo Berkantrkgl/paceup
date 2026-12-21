@@ -745,7 +745,6 @@ export default function PlansScreen() {
           onChange={setDraft}
           onSend={sendDraft}
           onFocus={scrollToNewest}
-          onNewChat={hasMessages ? startNewChat : undefined}
           mode={composerMode}
           quotaLow={quotaLow}
           blocked={!chat.canUseChat}
@@ -779,6 +778,27 @@ export default function PlansScreen() {
             size={18}
             weight="semibold"
             tintColor={colors.text.primary}
+          />
+        </Pressable>
+        <View style={styles.topBarSpacer} />
+        {/* Yeni sohbet: sohbette mesaj yokken pasif (temizlenecek bir şey yok) */}
+        <Pressable
+          onPress={startNewChat}
+          disabled={!hasMessages}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel={t("plans.newChat")}
+          accessibilityState={{ disabled: !hasMessages }}
+          style={({ pressed }) => [
+            styles.sidebarButton,
+            pressed && styles.sidebarButtonPressed,
+          ]}
+        >
+          <SymbolView
+            name="plus"
+            size={18}
+            weight="semibold"
+            tintColor={hasMessages ? colors.text.primary : colors.text.disabled}
           />
         </Pressable>
       </View>
@@ -861,6 +881,7 @@ const makeStyles = (t: Theme) =>
       justifyContent: "center",
     },
     sidebarButtonPressed: { backgroundColor: t.colors.borderStrong },
+    topBarSpacer: { flex: 1 },
     edge: {
       position: "absolute",
       left: 0,
