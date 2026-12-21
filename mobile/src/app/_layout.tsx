@@ -36,7 +36,7 @@ function RootLayoutNav() {
           backgroundColor: colors.background,
         }}
       >
-        {/* Native splash ile aynı boy ve yer (app.config.js → imageWidth 120):
+        {/* Native splash ile aynı boy ve yer (app.config.js → imageWidth 80):
             tavşan duran logodan zıplayan spinner'a kesintisiz geçer. */}
         <PaceSpinner size="screen" color={colors.accent} />
       </View>

@@ -87,7 +87,7 @@ module.exports = {
         {
           image: "./src/assets/images/splash-icon.png",
           // PaceSpinner'ın açılış boyuyla aynı (_layout.tsx): tavşan yerinde zıplamaya başlar
-          imageWidth: 120,
+          imageWidth: 80,
           resizeMode: "contain",
           backgroundColor: "#0D0D0D",
           dark: {

@@ -57,7 +57,7 @@ Kelime markası özel çizildi (geometrik, yuvarlak uçlu küçük harf); bir fo
 
 Spinner (`PaceSpinner`) logonun kendisidir: tavşan yerinde zıplar (≈0,7 sn döngü, inişte hafif
 ezilme). "Hareketi azalt" açıkken zıplamaz, yalnızca soluklaşıp parlar. Açılış ekranında native
-splash'teki tavşanla aynı boyda (120 pt) durur, uygulama hazırlanırken zıplamaya başlar.
+splash'teki tavşanla aynı boyda (80 pt) durur, uygulama hazırlanırken zıplamaya başlar.
 
 ## 7. Yapma
 
