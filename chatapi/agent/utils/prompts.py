@@ -123,6 +123,10 @@ def language_reminder(app_language: str | None) -> str:
         "so on — even though this prompt and the app may be in another language. If they "
         "have only answered forms so far, keep the conversation's language; with no typed "
         f"message yet, use {language_name(app_language)}.\n"
+        "GREETING: greet only in the very first reply of a conversation. If the conversation "
+        "summary above is not empty or there are earlier messages, you are continuing: do not "
+        "say hello or the user's name as a greeting again, and don't remark that the "
+        "conversation is continuing; just answer.\n"
     )
 
 

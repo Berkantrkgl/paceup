@@ -426,7 +426,29 @@ Her antrenman alan adı OLMAYAN bir dizidir, sıra sabittir:
     
     if "error" in res: return f"API HATASI: {res['error']}"
 
-    return f"✅ '{title}' programın oluşturuldu! Haftada {workouts_per_week} gün beraber koşuyoruz. İlk antrenmanın takvimine işlendi."
+    base = f"✅ '{title}' programın oluşturuldu! Haftada {workouts_per_week} gün beraber koşuyoruz. İlk antrenmanın takvimine işlendi."
+    if not (config.get("configurable") or {}).get("app_language"):
+        return base  # mağazadaki eski sürümde plan kartı yok: uzun özet orada işe yarıyor
+
+    # v2: uygulama hemen altında plan kartını (haftalar, km, günler) gösteriyor. Pacer'ın
+    # aynı bilgileri listelemesi kalabalık ve token israfıydı: iki kısa, sıcak cümle.
+    first = min(final_workout_objects, key=lambda w: w["day_offset"], default=None)
+    first_line = ""
+    if first:
+        first_date = datetime.datetime.strptime(start_date, "%Y-%m-%d").date() + datetime.timedelta(
+            days=first["day_offset"]
+        )
+        first_line = (
+            f" İlk antrenman: {first_date.isoformat()} ({WEEKDAY_NAMES[first_date.weekday()]}), "
+            f"{first['workout_type']} {first['distance_km']} km, \"{first['title']}\"."
+        )
+    return (
+        base
+        + first_line
+        + " CEVAP KURALI: Kullanıcıya EN FAZLA 2 kısa cümle yaz: sıcak bir tebrik ve ilk antrenman "
+        "(hangi gün, ne). Planın özetini (başlangıç, süre, günler, haftalar) liste hâlinde TEKRAR "
+        "YAZMA ve başlık kullanma: uygulama hemen altında plan kartını gösteriyor."
+    )
 
 
 
