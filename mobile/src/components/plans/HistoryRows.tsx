@@ -143,13 +143,16 @@ export function ChatRow({
         <AppText variant="body" numberOfLines={2}>
           {name}
         </AppText>
-        <AppText
-          variant="footnote"
-          color={colors.text.secondary}
-          numberOfLines={1}
-        >
-          {planTitle ? `${date} · ${planTitle}` : date}
-        </AppText>
+        {/* Tarih grubun başlığında; satırda yalnızca kurulan plan (varsa) */}
+        {planTitle ? (
+          <AppText
+            variant="footnote"
+            color={colors.text.secondary}
+            numberOfLines={1}
+          >
+            {planTitle}
+          </AppText>
+        ) : null}
       </View>
     </Pressable>
   );

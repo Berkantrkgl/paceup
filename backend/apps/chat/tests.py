@@ -57,6 +57,18 @@ class ChatHistoryTests(APITestCase):
         mine = Conversation.objects.get(user=self.user)
         self.assertEqual(self.client.delete(f"/api/chat/conversations/{mine.id}/").status_code, 204)
 
+    def test_paginated_newest_first(self):
+        for i in range(35):
+            self.record([{"role": "user", "text": f"s{i}"}], thread=f"p{i}")
+        first = self.client.get("/api/chat/conversations/").data
+        self.assertEqual(first["count"], 35)
+        self.assertEqual(len(first["results"]), 30)
+        self.assertEqual(first["results"][0]["title"], "s34")
+        self.assertIsNotNone(first["next"])
+        second = self.client.get("/api/chat/conversations/?page=2").data
+        self.assertEqual(len(second["results"]), 5)
+        self.assertIsNone(second["next"])
+
     def test_filter_by_thread(self):
         self.record([{"role": "user", "text": "a"}], thread="t-a")
         self.record([{"role": "user", "text": "b"}], thread="t-b")

@@ -6,6 +6,8 @@ import { SymbolView } from "expo-symbols";
 import React, { useEffect, useState } from "react";
 import {
   Modal,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -29,7 +31,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 
 import { AppText } from "@/components/ui/AppText";
-import type { ConversationSummary } from "@/lib/conversations";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
+import { intlLocale } from "@/i18n";
+import {
+  groupConversations,
+  type ConversationSummary,
+} from "@/lib/conversations";
 import type { Program } from "@/lib/workouts";
 import { useTheme } from "@/theme/ThemeContext";
 import type { Theme } from "@/theme/tokens";
@@ -38,6 +45,8 @@ import { useThemedStyles } from "@/theme/useThemedStyles";
 import { ChatRow, PlanRow, SectionLabel } from "./HistoryRows";
 
 const MAX_WIDTH = 360;
+/** Kapalıyken gösterilen plan sayısı (aktif plan başta) */
+const PLANS_SHORT = 3;
 const EASE = Easing.bezier(0.25, 1, 0.5, 1); // ease-out-quart (tokens.motion)
 
 type Props = {
@@ -54,6 +63,10 @@ type Props = {
   onPlanMore: (p: Program) => void;
   onOpenChat: (c: ConversationSummary) => void;
   onChatMore: (c: ConversationSummary) => void;
+  /** Sayfalı sohbet listesi: sona yaklaşınca sonraki sayfa */
+  hasMoreChats?: boolean;
+  loadingMoreChats?: boolean;
+  onLoadMoreChats?: () => void;
 };
 
 export function PacerSidebar({
@@ -67,6 +80,9 @@ export function PacerSidebar({
   onPlanMore,
   onOpenChat,
   onChatMore,
+  hasMoreChats = false,
+  loadingMoreChats = false,
+  onLoadMoreChats,
 }: Props) {
   const { t } = useTranslation();
   const { colors, theme } = useTheme();
@@ -77,6 +93,8 @@ export function PacerSidebar({
   const width = Math.min(screenW * 0.85, MAX_WIDTH);
 
   const [mounted, setMounted] = useState(visible);
+  // Planlar kısa başlar (aktif + en yeni ikisi); sohbetler aşağı itilmesin
+  const [allPlans, setAllPlans] = useState(false);
   const progress = useSharedValue(0);
 
   useEffect(() => {
@@ -128,6 +146,32 @@ export function PacerSidebar({
         ? 1
         : b.start_date.localeCompare(a.start_date),
   );
+  const monthLabel = (d: Date) =>
+    d.toLocaleDateString(intlLocale(), { month: "long", year: "numeric" });
+  const groupLabel = (key: string, label?: string) =>
+    label ??
+    (
+      {
+        today: t("plans.groupToday"),
+        yesterday: t("plans.groupYesterday"),
+        week: t("plans.groupWeek"),
+        month: t("plans.groupMonth"),
+      } as Record<string, string>
+    )[key] ??
+    key;
+  const groups = groupConversations(conversations, monthLabel);
+
+  const nearEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
+    if (
+      hasMoreChats &&
+      !loadingMoreChats &&
+      layoutMeasurement.height + contentOffset.y >= contentSize.height - 300
+    ) {
+      onLoadMoreChats?.();
+    }
+  };
+
   const planTitle = (id: string | null) =>
     id ? programs.find((p) => p.id === id)?.title : undefined;
 
@@ -162,6 +206,8 @@ export function PacerSidebar({
             accessibilityViewIsModal
           >
             <ScrollView
+              onScroll={nearEnd}
+              scrollEventThrottle={200}
               contentContainerStyle={{
                 paddingBottom: insets.bottom + theme.space.xl,
               }}
@@ -196,7 +242,7 @@ export function PacerSidebar({
 
               <SectionLabel>{t("plans.historyPlans")}</SectionLabel>
               {sorted.length ? (
-                sorted.map((p) => (
+                (allPlans ? sorted : sorted.slice(0, PLANS_SHORT)).map((p) => (
                   <PlanRow
                     key={p.id}
                     program={p}
@@ -213,27 +259,62 @@ export function PacerSidebar({
                   {t("plans.sidebarNoPlans")}
                 </AppText>
               )}
-
-              <SectionLabel>{t("plans.historyChats")}</SectionLabel>
-              {conversations.length ? (
-                conversations.map((c) => (
-                  <ChatRow
-                    key={c.id}
-                    conversation={c}
-                    planTitle={planTitle(c.program_id)}
-                    onPress={() => onOpenChat(c)}
-                    onLongPress={() => onChatMore(c)}
+              {sorted.length > PLANS_SHORT ? (
+                <Pressable
+                  onPress={() => setAllPlans((v) => !v)}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: allPlans }}
+                  style={({ pressed }) => [
+                    styles.toggle,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <AppText variant="subhead" color={colors.text.secondary}>
+                    {allPlans
+                      ? t("plans.sidebarFewerPlans")
+                      : t("plans.sidebarAllPlans", { count: sorted.length })}
+                  </AppText>
+                  <SymbolView
+                    name={allPlans ? "chevron.up" : "chevron.down"}
+                    size={12}
+                    weight="semibold"
+                    tintColor={colors.text.secondary}
                   />
+                </Pressable>
+              ) : null}
+
+              {groups.length ? (
+                groups.map((g) => (
+                  <View key={g.key}>
+                    <SectionLabel>{groupLabel(g.key, g.label)}</SectionLabel>
+                    {g.items.map((c) => (
+                      <ChatRow
+                        key={c.id}
+                        conversation={c}
+                        planTitle={planTitle(c.program_id)}
+                        onPress={() => onOpenChat(c)}
+                        onLongPress={() => onChatMore(c)}
+                      />
+                    ))}
+                  </View>
                 ))
               ) : (
-                <AppText
-                  variant="subhead"
-                  color={colors.text.secondary}
-                  style={styles.empty}
-                >
-                  {t("plans.sidebarNoChats")}
-                </AppText>
+                <>
+                  <SectionLabel>{t("plans.historyChats")}</SectionLabel>
+                  <AppText
+                    variant="subhead"
+                    color={colors.text.secondary}
+                    style={styles.empty}
+                  >
+                    {t("plans.sidebarNoChats")}
+                  </AppText>
+                </>
               )}
+              {loadingMoreChats ? (
+                <View style={styles.more}>
+                  <PaceSpinner size="small" color={colors.text.secondary} />
+                </View>
+              ) : null}
             </ScrollView>
           </Animated.View>
         </GestureDetector>
@@ -273,4 +354,14 @@ const makeStyles = (t: Theme) =>
     },
     pressed: { backgroundColor: t.colors.borderStrong },
     empty: { paddingHorizontal: t.space.lg, paddingVertical: t.space.xs },
+    more: { paddingVertical: t.space.lg, alignItems: "center" },
+    toggle: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: t.space.xs,
+      minHeight: t.layout.minTouch,
+      paddingHorizontal: t.space.lg,
+      marginHorizontal: t.space.sm,
+      borderRadius: t.radius.md,
+    },
   });

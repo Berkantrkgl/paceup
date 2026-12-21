@@ -9,6 +9,7 @@ from django.db.models import Count
 from django.utils import timezone
 from rest_framework import mixins, permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
 from apps.chat.models import ChatMessage, Conversation
@@ -28,6 +29,14 @@ def internal_chat_signature() -> str:
     ).hexdigest()
 
 
+class ConversationPagination(PageNumberPagination):
+    """Kenar çubuğu sohbetleri sayfa sayfa yükler (en yeni önce)."""
+
+    page_size = 30
+    page_size_query_param = "page_size"
+    max_page_size = 100
+
+
 class ConversationViewSet(
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
@@ -37,6 +46,7 @@ class ConversationViewSet(
     """Kullanıcının Pacer sohbet geçmişi: listele, oku, sil. Yazma yalnızca chatapi'den."""
 
     permission_classes = [permissions.IsAuthenticated]
+    pagination_class = ConversationPagination
 
     def get_queryset(self):
         qs = (

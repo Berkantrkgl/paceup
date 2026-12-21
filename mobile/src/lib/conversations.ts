@@ -34,11 +34,57 @@ async function request(path: string, token: string, init?: RequestInit) {
   return res;
 }
 
+/** Bir sayfa sohbet (en yeni önce, 30'arlı). */
 export async function fetchConversations(
   token: string,
-): Promise<ConversationSummary[]> {
-  const data = await (await request("/chat/conversations/", token)).json();
-  return Array.isArray(data) ? data : (data.results ?? []);
+  page = 1,
+): Promise<{ items: ConversationSummary[]; hasMore: boolean }> {
+  const data = await (
+    await request(`/chat/conversations/?page=${page}`, token)
+  ).json();
+  if (Array.isArray(data)) return { items: data, hasMore: false };
+  return { items: data.results ?? [], hasMore: !!data.next };
+}
+
+export type ChatGroupKey = "today" | "yesterday" | "week" | "month" | string;
+
+/** Kenar çubuğu grupları: Bugün, Dün, Son 7 gün, Son 30 gün, sonra ay ay. */
+export function groupConversations(
+  items: ConversationSummary[],
+  monthLabel: (d: Date) => string,
+): { key: ChatGroupKey; label?: string; items: ConversationSummary[] }[] {
+  const now = new Date();
+  const startOfToday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  );
+  const day = 24 * 60 * 60 * 1000;
+  const groups: {
+    key: ChatGroupKey;
+    label?: string;
+    items: ConversationSummary[];
+  }[] = [];
+  for (const c of items) {
+    const d = new Date(c.last_message_at);
+    const diff =
+      startOfToday.getTime() -
+      new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    let key: ChatGroupKey;
+    let label: string | undefined;
+    if (diff <= 0) key = "today";
+    else if (diff <= day) key = "yesterday";
+    else if (diff <= 7 * day) key = "week";
+    else if (diff <= 30 * day) key = "month";
+    else {
+      key = `${d.getFullYear()}-${d.getMonth()}`;
+      label = monthLabel(d);
+    }
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.items.push(c);
+    else groups.push({ key, label, items: [c] });
+  }
+  return groups;
 }
 
 export async function fetchConversation(

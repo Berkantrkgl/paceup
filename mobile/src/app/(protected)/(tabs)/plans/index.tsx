@@ -187,15 +187,43 @@ export default function PlansScreen() {
 
   // ─── Önceki sohbetler (sunucudaki geçmiş) ───────────────
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [chatsPage, setChatsPage] = useState(1);
+  const [hasMoreChats, setHasMoreChats] = useState(false);
+  const [loadingMoreChats, setLoadingMoreChats] = useState(false);
+  /** İlk sayfa (yeniden): odakta, yeni sohbette, devam edince */
   const fetchChats = useCallback(async () => {
     try {
       const token = await getValidToken();
       if (!token) return;
-      setConversations(await fetchConversations(token));
+      const { items, hasMore } = await fetchConversations(token, 1);
+      setConversations(items);
+      setChatsPage(1);
+      setHasMoreChats(hasMore);
     } catch {
-      // Geçmiş gelmezse yığın yalnızca planları gösterir
+      // Geçmiş gelmezse kenar çubuğu yalnızca planları gösterir
     }
   }, [getValidToken]);
+  /** Kenar çubuğunun sonuna yaklaşınca sonraki sayfa */
+  const loadMoreChats = useCallback(async () => {
+    if (!hasMoreChats || loadingMoreChats) return;
+    setLoadingMoreChats(true);
+    try {
+      const token = await getValidToken();
+      if (!token) return;
+      const next = chatsPage + 1;
+      const { items, hasMore } = await fetchConversations(token, next);
+      setConversations((list) => {
+        const seen = new Set(list.map((c) => c.id));
+        return [...list, ...items.filter((c) => !seen.has(c.id))];
+      });
+      setChatsPage(next);
+      setHasMoreChats(hasMore);
+    } catch {
+      // bir sonraki kaydırmada yeniden dener
+    } finally {
+      setLoadingMoreChats(false);
+    }
+  }, [getValidToken, hasMoreChats, loadingMoreChats, chatsPage]);
 
   useFocusEffect(
     useCallback(() => {
@@ -869,6 +897,9 @@ export default function PlansScreen() {
         onPlanMore={planOptions}
         onOpenChat={(c) => fromSidebar(() => openChat(c))}
         onChatMore={chatOptions}
+        hasMoreChats={hasMoreChats}
+        loadingMoreChats={loadingMoreChats}
+        onLoadMoreChats={loadMoreChats}
       />
 
       <PlansTour
