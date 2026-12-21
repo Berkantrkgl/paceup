@@ -3,6 +3,7 @@
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import i18n from "i18next";
 import EventSource from "react-native-sse";
 
 import { API_URL, FASTAPI_URL } from "@/constants/Config";
@@ -287,6 +288,8 @@ export function usePacerChat({ userId, onPlanMaybeCreated }: Options) {
           thread_id: threadId,
           messages: payloadMessages,
           refresh_token: refreshToken,
+          // Pacer kullanıcının yazdığı dilde konuşur; yazı yokken uygulamanın dili
+          language: i18n.language,
         }),
         pollingInterval: 0,
       });

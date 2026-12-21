@@ -12,6 +12,7 @@ import re
 
 from agent.utils.helper_functions import call_api, fetch_user_info_for_program_creation
 from agent.utils.config import *
+from agent.utils.prompts import language_name, normalize_language
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,9 @@ planner_llm = ChatBedrockConverse(
     region_name=BEDROCK_REGION,
     disable_streaming=True,
 )
+
+# Planner bir antrenmana başlık vermezse
+FALLBACK_WORKOUT_TITLE = {"tr": "Koşu", "en": "Run"}
 
 def map_day_name_to_int(day_name: str) -> int:
     mapping = {
@@ -160,6 +164,10 @@ class CreatePlanInput(BaseModel):
         ...,
         description="Kullanıcının koşu hedefi (Örn: '10K', 'Maraton', 'Kilo Verme'). Chat geçmişinden al."
     )
+    language: Optional[str] = Field(
+        default=None,
+        description="Konuşmanın dili, ISO kodu (Örn: 'tr', 'en'). Antrenman başlıkları ve açıklamaları bu dilde yazılır."
+    )
 
 @tool(args_schema=CreatePlanInput)
 async def create_workout_plan(
@@ -172,6 +180,7 @@ async def create_workout_plan(
     goal: str,
     config: RunnableConfig,
     state: Annotated[dict, InjectedState],
+    language: Optional[str] = None,
 ) -> str:
     """
     Kullanıcının profiline ve koşu bilimi kurallarına (80/20 kuralı, toparlanma dengesi) uygun antrenman programı oluşturur.
@@ -185,11 +194,19 @@ async def create_workout_plan(
         selected_days (List[str]): Kullanıcının koşmak istediği günler (Örn: ['Mon', 'Wed', 'Fri']).
         long_run_day (Optional[str]): Uzun koşu günü tercihi (Örn: 'Sun' veya null).
         goal (str): Kullanıcının hedefi (Örn: '10K', 'Maraton').
+        language (Optional[str]): Konuşmanın dili (Örn: 'tr', 'en').
 
     Returns:
         str: İşlem sonucunu (başarı/hata) belirten durum mesajı.
     """
-    logger.info(f"🚀 Spark Planlama Başlatıldı: {title}")
+    # Plan metinlerinin dili: koçun verdiği kod → uygulamanın dili → Türkçe (eski uygulama)
+    plan_language = (
+        normalize_language(language)
+        or normalize_language((config.get("configurable") or {}).get("app_language"))
+        or "tr"
+    )
+    plan_language_name = language_name(plan_language)
+    logger.info(f"🚀 Planlama başladı: {title} (dil={plan_language})")
     logger.info(f"📅 Seçilen Günler (LLM'den): {selected_days}")
     logger.info(f"🔥 Uzun Koşu Günü (LLM'den): {long_run_day}")
     logger.info(f"🎯 Hedef (LLM'den): {goal}")
@@ -288,6 +305,7 @@ VARSAYILAN İSKELET (sadece BAĞLAM boşsa):
 - [LONG_RUN_DAY] etiketli slot → "long" tipi.
 
 BAŞLIK VE AÇIKLAMA:
+- DİL: Her "title" ve "description" {plan_language_name} yazılır (bu istemin Türkçe olması önemli değil).
 - Başlıklar yaratıcı ve motive edici olsun.
 - "description": interval → zorunlu detay (tekrar/mesafe/dinlenme). tempo → opsiyonel yapı. easy/long → boş string.
 
@@ -298,7 +316,7 @@ MÜSAİT SLOTLAR:
   "workouts": [
     {{
       "day_offset": <integer, yukarıdaki offset değerlerinden biri>,
-      "title": <string, yaratıcı Türkçe başlık>,
+      "title": <string, {plan_language_name} yaratıcı başlık>,
       "workout_type": <"easy" | "tempo" | "interval" | "long">,
       "distance_km": <float, örn: 5.0>,
       "target_pace_seconds": <integer, sn/km cinsinden hedef pace. Kullanıcının mevcut pace'i {pace_info}. Antrenman tipine göre ayarla: easy daha yavaş, tempo biraz hızlı, interval en hızlı, long orta-yavaş>,
@@ -338,7 +356,7 @@ MÜSAİT SLOTLAR:
 
         final_workout_objects.append({
             "day_offset": offset,
-            "title": w.get("title", "Spark Koşusu"),
+            "title": w.get("title") or FALLBACK_WORKOUT_TITLE.get(plan_language, "Run"),
             "description": w.get("description", ""),
             "workout_type": w_type,
             "distance_km": dist,

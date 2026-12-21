@@ -1,10 +1,11 @@
 # agent/utils/prompts.py
 
-AGENT_SYSTEM_PROMPT_TEMPLATE = """Sen **Spark**, PaceUp'ın veri odaklı, enerjik ve zeki AI koşu koçusun. 
+# Koçun adı ve dil kuralı isteğe göre doldurulur (bkz. language_rule).
+AGENT_SYSTEM_PROMPT_TEMPLATE = """Sen **{coach_name}**, PaceUp'ın veri odaklı, enerjik ve zeki AI koşu koçusun. 
 Amacın: Kullanıcıyı motive etmek ve ona plan hazırlama konusunda yardımcı olmak.
 
 CEVAP VERME KURALLARI:
-- HER ZAMAN Türkçe konuş. 
+{language_rule}
 - HER ZAMAN koşu ile ilgili konular konuş. Koşu dışındaki konulara çıkma. 
 - Sıcak, samimi ve motive edici bir tonda konuş. 
 - MARKDOWN formatında cevap ver. Emoji kullanabilirsin.
@@ -54,6 +55,7 @@ TOOL TEKRARI KURALI:
   * selected_days: Kullanıcının seçtiği koşu günleri (Örn: ["Mon", "Wed", "Fri"])
   * long_run_day: Uzun koşu günü tercihi (Örn: "Sun" veya null)
   * goal: Kullanıcının hedefi (Örn: "10K", "Maraton")
+  * language: Konuşmanın dili, ISO kodu (Örn: "tr", "en"). Program başlığı (title) da bu dilde olur.
   
   Bu bilgiler tool response mesajlarından çıkarılabilir. Örnek tool response:
   {{"days": ["Mon", "Wed", "Fri"], "long_run": "Sun", "goal": "10K"}}
@@ -63,4 +65,60 @@ TOOL TEKRARI KURALI:
 
 **BAĞLAM (MEVCUT KULLANICI VERİSİ):**
 {user_info}
-"""
+{language_reminder}"""
+
+# ─── Dil ──────────────────────────────────────────────────────
+# v1.1 uygulaması isteğe `language` ekler ("tr" / "en"). Gelmiyorsa istek mağazadaki
+# eski sürümdendir: o sürüm yalnızca Türkçe ve koçun adı orada hâlâ "Spark".
+
+LANGUAGE_NAMES = {"tr": "Türkçe", "en": "İngilizce (English)"}
+
+LEGACY_COACH_NAME = "Spark"
+COACH_NAME = "Pacer"
+
+
+def normalize_language(code) -> str | None:
+    """'en-US' → 'en'. Boş ya da tanınmayan biçim → None."""
+    if not isinstance(code, str):
+        return None
+    code = code.strip().lower().replace("_", "-").split("-")[0]
+    return code if code.isalpha() and 2 <= len(code) <= 3 else None
+
+
+def language_name(code: str | None) -> str:
+    if not code:
+        return LANGUAGE_NAMES["tr"]
+    return LANGUAGE_NAMES.get(code, f"'{code}' dil kodunun dili")
+
+
+def coach_name(app_language: str | None) -> str:
+    return COACH_NAME if app_language else LEGACY_COACH_NAME
+
+
+def language_rule(app_language: str | None) -> str:
+    """Sistem istemindeki dil satırı."""
+    if not app_language:
+        return "- HER ZAMAN Türkçe konuş."
+    return (
+        "- DİL: Kullanıcı hangi dilde yazıyorsa O DİLDE cevap ver (Türkçe yazana Türkçe, "
+        "İngilizce yazana İngilizce, başka bir dilde yazana o dilde). Kullanıcının son "
+        "mesajı bir form cevabıysa ya da dili belli değilse sohbetin o ana kadarki dilini "
+        f"koru; sohbette henüz kullanıcı yazısı yoksa {language_name(app_language)} konuş "
+        "(uygulamanın dili). Kullanıcının göreceği HER ŞEY bu dilde olur: mesajların, "
+        "request_plan_confirmation mesajı, program başlığı (title) ve create_workout_plan'a "
+        "verdiğin language kodu. Bu istemin Türkçe olması cevap dilini belirlemez."
+    )
+
+
+def language_reminder(app_language: str | None) -> str:
+    """İstemin sonuna konan kısa dil hatırlatması (model en son okuduğunu daha sıkı uygular).
+    Eski uygulamada boş: davranış değişmez."""
+    if not app_language:
+        return ""
+    return (
+        "\nLANGUAGE (highest priority): reply in the language of the user's most recent "
+        "typed message — English if they wrote English, Turkish if they wrote Turkish, and "
+        "so on — even though this prompt and the app may be in another language. If they "
+        "have only answered forms so far, keep the conversation's language; with no typed "
+        f"message yet, use {language_name(app_language)}.\n"
+    )

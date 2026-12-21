@@ -10,7 +10,12 @@ from langgraph.types import StreamWriter
 from agent.utils.helper_agents import summarize_messages
 from agent.utils.helper_functions import fetch_user_context_data
 from agent.utils.config import BEDROCK_REGION, HAIKU_45, NOVA_LITE_2
-from agent.utils.prompts import AGENT_SYSTEM_PROMPT_TEMPLATE
+from agent.utils.prompts import (
+    AGENT_SYSTEM_PROMPT_TEMPLATE,
+    coach_name,
+    language_reminder,
+    language_rule,
+)
 from agent.utils.state import State
 from agent.utils.tools import (
     create_workout_plan,
@@ -112,7 +117,11 @@ async def agent(state: State, config, writer: StreamWriter):
                 logger.warning("Failed to extract prefs from tool msg: %s", e)
 
     user_ctx = await fetch_user_context_data(config)
+    app_language = (config.get("configurable") or {}).get("app_language")
     formatted_sys_prompt = AGENT_SYSTEM_PROMPT_TEMPLATE.format(
+        coach_name=coach_name(app_language),
+        language_rule=language_rule(app_language),
+        language_reminder=language_reminder(app_language),
         summary=current_summary or "Henüz bir özet bulunmuyor.",
         user_info=json.dumps(user_ctx, ensure_ascii=False),
     )

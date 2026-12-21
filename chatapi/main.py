@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
 from agent.agent import build_workflow
+from agent.utils.prompts import normalize_language
 from agent.utils.helper_functions import (
     AuthTokens,
     call_api,
@@ -117,6 +118,9 @@ class StreamChatInput(BaseModel):
     thread_id: str
     messages: List[dict]
     refresh_token: str | None = None
+    # v1.1 uygulamasının dili ("tr" / "en"). Mağazadaki eski sürüm göndermez:
+    # o zaman koç bugünkü gibi Türkçe konuşur ve adı "Spark" kalır.
+    language: str | None = None
 
 
 # Derlenmiş graph — startup'ta bir kez kurulur. Eskiden her istekte
@@ -253,6 +257,7 @@ async def stream_chat(
             "user_id": str(user["user_id"]),
             # Nesne olarak: string olsaydı checkpoint metadata'sına yazılırdı.
             "auth": AuthTokens(user["token"], inp.refresh_token),
+            "app_language": normalize_language(inp.language),
         }
     }
     graph = get_graph()

@@ -325,7 +325,7 @@ async def fetch_user_context_data(config: RunnableConfig) -> dict:
     if program_data.get("has_active_program"):
         prog_info = {
             "title": program_data.get("title"),
-            "progress": f"Hafta {program_data.get('current_week')}/{program_data.get('total_weeks')}",
+            "week": f"{program_data.get('current_week')}/{program_data.get('total_weeks')}",
             "status": "Active",
         }
         if program_data.get("next_workout"):
