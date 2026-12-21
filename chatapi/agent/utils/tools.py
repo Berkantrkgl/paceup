@@ -253,7 +253,10 @@ async def create_workout_plan(
     constraints = {"forbidden_types": [], "has_health_constraint": False}
     try:
         chat_context_summary, constraints = await extract_planner_context(
-            tool_summarizer_llm, messages, goal=final_goal
+            tool_summarizer_llm,
+            messages,
+            goal=final_goal,
+            summary=state.get("summary") or "",
         )
         logger.info(
             f"✅ Planner Bağlamı Alındı ({len(chat_context_summary)} karakter) "

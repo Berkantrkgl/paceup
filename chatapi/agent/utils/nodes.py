@@ -7,7 +7,7 @@ from langchain_aws import ChatBedrockConverse
 from langchain_core.messages import AIMessage, SystemMessage
 from langgraph.types import StreamWriter
 
-from agent.utils.helper_agents import summarize_messages
+from agent.utils.helper_agents import split_for_summary, summarize_messages
 from agent.utils.helper_functions import fetch_user_context_data
 from agent.utils.config import (
     BEDROCK_REGION,
@@ -34,6 +34,8 @@ logger = logging.getLogger(__name__)
 load_dotenv(".env", override=False)
 
 SUMMARIZE_THRESHOLD = 50
+# Özetten sonra ham hâliyle tutulan son mesaj sayısı (en fazla)
+SUMMARY_KEEP = 12
 
 ui_tool_list = [
     request_program_setup,
@@ -72,17 +74,17 @@ llm_with_tools = llm.bind_tools(ui_tool_list + backend_tool_list)
 
 async def summarizer(state: State):
     messages = state.get("messages", [])
-    last_message = messages[-1]
 
     if len(messages) >= SUMMARIZE_THRESHOLD:
-        logger.info("Summarizing %d messages", len(messages))
-        summary = state.get("summary", "")
+        # Son turlar özetlenmeden kalır; kesim bir kullanıcı mesajında
+        cut = split_for_summary(messages, SUMMARY_KEEP)
+        logger.info("Summarizing %d of %d messages", cut, len(messages))
         new_summary = await summarize_messages(
-            summarization_llm, messages, summary
+            summarization_llm, messages[:cut], state.get("summary", "")
         )
         logger.info("Summary updated (%d chars)", len(new_summary))
         return {
-            "messages": [last_message, "summarize_command"],
+            "messages": messages[cut:] + ["summarize_command"],
             "summary": new_summary,
         }
 

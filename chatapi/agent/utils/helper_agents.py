@@ -11,7 +11,6 @@ from langchain_core.messages import (
     ToolMessage,
 )
 
-from agent.utils.helper_functions import has_tools
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +76,7 @@ def _parse_constraints_json(text: str) -> dict:
 
 
 async def extract_planner_context(
-    llm: ChatBedrockConverse, messages: list, goal: str = ""
+    llm: ChatBedrockConverse, messages: list, goal: str = "", summary: str = ""
 ) -> tuple[str, dict]:
     """Sohbetten planlama bağlamını çıkarır.
 
@@ -147,8 +146,14 @@ SONRA en sona TEK satır JSON ekle:
 JSON dışında, başlıklardan sonra başka hiçbir şey ekleme."""
     )
 
+    summary_block = (
+        "\n\n--- ÖNCEKİ SOHBETİN ÖZETİ (transkriptten önce) ---\n" + summary.strip()
+        if summary and summary.strip()
+        else ""
+    )
     user_payload = HumanMessage(
         content=goal_line
+        + summary_block
         + "\n\n--- SOHBET TRANSKRİPTİ ---\n"
         + (transcript or "(transkript boş)")
         + "\n--- TRANSKRİPT SONU ---\n\nYukarıdaki transkripti analiz et ve "
@@ -161,37 +166,65 @@ JSON dışında, başlıklardan sonra başka hiçbir şey ekleme."""
     return full_text, constraints
 
 
+def split_for_summary(messages: list, keep: int) -> int:
+    """Özetlenecek kısmın sonu (tutulacak kuyruğun başı).
+
+    Kuyruk bir kullanıcı mesajıyla başlar: bir araç çağrısı ile yanıtı ayrılırsa Bedrock
+    isteği reddeder. Son `keep` mesajın içindeki en erken kullanıcı mesajından kesilir;
+    yoksa yalnızca son mesaj tutulur."""
+    start = max(0, len(messages) - keep)
+    for i in range(start, len(messages)):
+        if isinstance(messages[i], HumanMessage):
+            return i
+    return len(messages) - 1
+
+
+def _summary_transcript(messages: list) -> str:
+    """Özet girdisi: kullanıcı, koç ve form yanıtları düz metin (form yanıtları eskiden
+    atılıyordu; günler, hedef, başlangıç özetten kayboluyordu)."""
+    lines = []
+    for m in messages:
+        if isinstance(m, HumanMessage):
+            text = _extract_text(m.content)
+            if text:
+                lines.append(f"[KULLANICI]: {text}")
+        elif isinstance(m, ToolMessage):
+            text = _extract_text(m.content)
+            if text:
+                lines.append(f"[FORM CEVABI]: {text}")
+        elif isinstance(m, AIMessage):
+            text = _extract_text(m.content)
+            if text:
+                lines.append(f"[KOÇ]: {text}")
+            for tc in getattr(m, "tool_calls", None) or []:
+                if tc.get("name") == "create_workout_plan":
+                    args = tc.get("args") or {}
+                    lines.append(
+                        f"[KOÇ PLAN KURDU]: {args.get('title', '')} · {args.get('goal', '')} · "
+                        f"{args.get('duration_weeks', '')} hafta · başlangıç {args.get('start_date', '')}"
+                    )
+    return "\n".join(lines)
+
+
 async def summarize_messages(
     llm: ChatBedrockConverse, messages: list, summary: Optional[str] = None
 ) -> str:
-    if summary:
-        summary_message = HumanMessage(
-            content=f"""
-Expand the summary below by incorporating the above conversation while preserving context, key points, and
-user intent. Rework the summary if needed. Ensure that no critical information is lost and that the
-conversation can continue naturally without gaps. Keep the summary concise yet informative.
-Only return the updated summary.
-
-Existing summary:
-{summary}
-"""
-        )
-    else:
-        summary_message = HumanMessage(
-            content="""
-Summarize the above conversation while preserving full context, key points, and user intent. Your response
-should be concise yet detailed enough to ensure seamless continuation of the discussion.
-
-Only return the summarized content.
-"""
-        )
-
-    trimmed_messages = [
-        m
-        for m in messages[:-1]
-        if isinstance(m, HumanMessage)
-        or (isinstance(m, AIMessage) and not has_tools(m))
-    ]
-
-    response = await llm.ainvoke(trimmed_messages + [summary_message])
+    """`messages` özetlenecek kısımdır (tutulan kuyruk hariç)."""
+    instruction = """Below is part of a conversation between a runner and their AI running coach,
+followed by the existing summary (if any). Write an updated summary that the coach can rely on
+to continue the conversation. Keep it concise, but NEVER drop:
+- the runner's goal, start date, duration and running days / long-run day (form answers),
+- profile facts (weight, height, pace, beginner or not),
+- health issues (injury, pain, recovery) and workout types they refused or prefer,
+- plans that were created (title, goal, weeks, start date),
+- open requests or questions the coach has not resolved yet.
+Write the summary in the language the conversation is in. Only return the summary."""
+    payload = (
+        instruction
+        + "\n\n--- EXISTING SUMMARY ---\n"
+        + (summary or "(none)")
+        + "\n\n--- CONVERSATION ---\n"
+        + (_summary_transcript(messages) or "(empty)")
+    )
+    response = await llm.ainvoke([HumanMessage(content=payload)])
     return _extract_text(response.content)
