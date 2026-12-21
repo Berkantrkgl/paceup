@@ -18,7 +18,7 @@ module.exports = {
     // marketplace adı da "PaceUp".
     name: "PaceUp",
     slug: "PaceUp",
-    version: "2.0.0",
+    version: "2.0.1",
     orientation: "portrait",
     icon: "./src/assets/images/icon.png",
     scheme: "paceup",
