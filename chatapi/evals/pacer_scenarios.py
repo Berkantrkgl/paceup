@@ -1,12 +1,16 @@
-"""Pacer regresyon senaryoları — her yayından ve istem değişikliğinden önce çalıştır.
+"""Pacer regresyon senaryoları — yayından ve istem değişikliğinden önce.
+
+⚠️ MALİYET: GERÇEK Bedrock çağrıları yapar (tam çalıştırma birkaç dolar, birkaç dakika).
+LLM ajanları bunu KENDİLİĞİNDEN ÇALIŞTIRMAZ: önce sahibine sorar (hangi senaryolar, yaklaşık
+maliyet) ve ancak onay gelince --yes ile çalıştırır. --yes olmadan betik başlamaz.
 
 Yerel yığına karşı GERÇEK Bedrock çağrılarıyla çalışır (her tam çalıştırma birkaç plan
 üretimi demek; dayzero hesabında kabaca birkaç dolar). Önkoşullar:
   - backend: runserver :8000 (SQLite, DJANGO_SECRET_KEY=dev), chatapi: uvicorn :8001
     (aynı DJANGO_SECRET_KEY, AWS_PROFILE=dayzero-admin) — mobile/AGENTS.md → "Pacer locally"
 Çalıştırma (repo kökünden):
-  python3 chatapi/evals/pacer_scenarios.py            # hepsi
-  python3 chatapi/evals/pacer_scenarios.py move legacy  # yalnızca seçilenler
+  python3 chatapi/evals/pacer_scenarios.py --yes              # hepsi
+  python3 chatapi/evals/pacer_scenarios.py --yes move legacy  # yalnızca seçilenler
 Geçici bir kullanıcı açar (pacer-eval@paceup.local) ve sonunda siler.
 """
 
@@ -278,7 +282,15 @@ SCENARIOS = {
 
 
 def main():
-    chosen = sys.argv[1:] or list(SCENARIOS)
+    args = sys.argv[1:]
+    if "--yes" not in args:
+        print(
+            "Bu betik GERÇEK Bedrock çağrıları yapar (tam çalıştırma birkaç dolar, birkaç dakika).\n"
+            "Sahibinin onayıyla çalıştır: python3 chatapi/evals/pacer_scenarios.py --yes [senaryo...]\n"
+            f"Senaryolar: {', '.join(SCENARIOS)}"
+        )
+        sys.exit(2)
+    chosen = [a for a in args if a != "--yes"] or list(SCENARIOS)
     results = []
     try:
         for name in chosen:
