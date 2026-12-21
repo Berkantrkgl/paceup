@@ -85,15 +85,6 @@ async def init_checkpointer() -> AsyncPostgresSaver:
     return _checkpointer
 
 
-def get_checkpointer() -> AsyncPostgresSaver:
-    """Startup'ta kurulmuş checkpointer'ı döndürür."""
-    if _checkpointer is None:
-        raise RuntimeError(
-            "Checkpointer not initialized — init_checkpointer() must run first"
-        )
-    return _checkpointer
-
-
 async def close_checkpointer() -> None:
     global _pool, _checkpointer
     _checkpointer = None
@@ -164,18 +155,6 @@ async def close_http_client() -> None:
     if _http_client is not None and not _http_client.is_closed:
         await _http_client.aclose()
         _http_client = None
-
-
-async def check_thread_exists(
-    checkpointer: AsyncPostgresSaver, thread_id: str
-) -> bool:
-    try:
-        config = {"configurable": {"thread_id": thread_id}}
-        state = await checkpointer.aget_tuple(config)
-        return state is not None
-    except Exception as e:
-        logger.error("Thread check failed: %s", e)
-        return False
 
 
 def check_token_expiration(token: str, buffer_seconds: int = 60) -> bool:
@@ -396,10 +375,6 @@ async def fetch_user_info_for_program_creation(config: RunnableConfig) -> dict:
         profile["max_distance"],
     )
     return {"user_profile": profile, "history": history}
-
-
-def has_tools(message) -> bool:
-    return bool(getattr(message, "tool_calls", None))
 
 
 def format_tool_response(tool_name: str, content_raw) -> str:

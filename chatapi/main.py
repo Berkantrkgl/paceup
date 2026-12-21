@@ -185,49 +185,12 @@ def extract_text_content(content: Any) -> str:
 
 
 def extract_tool_calls_safe(output: Any) -> List[dict]:
-    try:
-        if hasattr(output, "tool_calls") and output.tool_calls:
-            return output.tool_calls
-        if isinstance(output, dict):
-            if "tool_calls" in output:
-                return output["tool_calls"]
-            if "generations" in output:
-                gen = output["generations"][0]
-                if isinstance(gen, list):
-                    gen = gen[0]
-                if isinstance(gen, dict) and "message" in gen:
-                    msg = gen["message"]
-                    if hasattr(msg, "tool_calls"):
-                        return msg.tool_calls
-        return []
-    except Exception:
-        return []
+    """astream_events v2: on_chat_model_end çıktısı bir AIMessage."""
+    return list(getattr(output, "tool_calls", None) or [])
 
 
 def extract_usage_metadata(output: Any) -> dict | None:
-    if hasattr(output, "usage_metadata") and output.usage_metadata:
-        return output.usage_metadata
-    if isinstance(output, dict):
-        if "usage_metadata" in output:
-            return output["usage_metadata"]
-        if "generations" in output:
-            try:
-                gen = output["generations"][0]
-                if isinstance(gen, list):
-                    gen = gen[0]
-                if isinstance(gen, dict):
-                    msg = gen.get("message")
-                    if msg and hasattr(msg, "usage_metadata"):
-                        return msg.usage_metadata
-                    if isinstance(msg, dict):
-                        return msg.get("usage_metadata")
-                elif hasattr(gen, "message"):
-                    msg = gen.message
-                    if hasattr(msg, "usage_metadata"):
-                        return msg.usage_metadata
-            except Exception as e:
-                logger.debug("generations usage parse error: %s", e)
-    return None
+    return getattr(output, "usage_metadata", None) or None
 
 
 def normalize_usage(usage_metadata: Any) -> dict:
