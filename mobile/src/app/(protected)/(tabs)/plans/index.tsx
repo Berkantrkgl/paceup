@@ -308,10 +308,18 @@ export default function PlansScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resume, chat.loaded]);
 
-  /** Kenar çubuğundan bir eylem: önce çubuk kapanır, sonra eylem (sayfa / sayfa sayfası) */
+  /** Kenar çubuğundan bir eylem: önce çubuk kapanır; eylem, modal tamamen kalktığında
+   *  (onClosed) çalışır. Kapanırken sayfa açılınca saydam modal üstte kalıp geri tuşunu
+   *  yutuyordu. */
+  const pendingFromSidebar = useRef<(() => void) | null>(null);
   const fromSidebar = (fn: () => void) => {
+    pendingFromSidebar.current = fn;
     setSidebarOpen(false);
-    setTimeout(fn, reducedMotion ? 0 : theme.motion.duration.fast + 60);
+  };
+  const onSidebarClosed = () => {
+    const fn = pendingFromSidebar.current;
+    pendingFromSidebar.current = null;
+    fn?.();
   };
 
   const openDetails = (p: Program) =>
@@ -840,6 +848,7 @@ export default function PlansScreen() {
       <PacerSidebar
         visible={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
+        onClosed={onSidebarClosed}
         programs={programs}
         conversations={pastChats}
         onNewChat={() =>

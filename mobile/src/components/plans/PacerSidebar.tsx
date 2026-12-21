@@ -43,6 +43,9 @@ const EASE = Easing.bezier(0.25, 1, 0.5, 1); // ease-out-quart (tokens.motion)
 type Props = {
   visible: boolean;
   onClose: () => void;
+  /** Modal tamamen kaldırıldıktan sonra (iOS onDismiss): bekleyen gezinme burada yapılır.
+   *  Kapanırken sayfa açılırsa saydam modal üstte kalıp dokunuşları (geri tuşu) yutuyordu. */
+  onClosed?: () => void;
   /** Aktif plan dahil bütün planlar */
   programs: Program[];
   conversations: ConversationSummary[];
@@ -56,6 +59,7 @@ type Props = {
 export function PacerSidebar({
   visible,
   onClose,
+  onClosed,
   programs,
   conversations,
   onNewChat,
@@ -127,11 +131,10 @@ export function PacerSidebar({
   const planTitle = (id: string | null) =>
     id ? programs.find((p) => p.id === id)?.title : undefined;
 
-  if (!mounted) return null;
-
   return (
     <Modal
-      visible
+      visible={mounted}
+      onDismiss={onClosed}
       transparent
       animationType="none"
       statusBarTranslucent
