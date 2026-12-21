@@ -17,8 +17,8 @@ import { intlLocale } from "@/i18n";
 import { formatPace, type Workout } from "@/lib/workouts";
 import { useTheme } from "@/theme/ThemeContext";
 import {
-  opacity,
-  withAlpha,
+  darkColors,
+  lightColors,
   type Theme,
   type WorkoutType,
 } from "@/theme/tokens";
@@ -45,8 +45,10 @@ const RUN_TYPES: WorkoutType[] = ["easy", "tempo", "interval", "long"];
 /** Planlanan antrenmanı düzenleme (PATCH /workouts/:id/). */
 export function EditWorkoutSheet({ workout, visible, onClose, onSave }: Props) {
   const { t } = useTranslation();
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
   const styles = useThemedStyles(makeStyles);
+  const inverseWorkout = (theme.name === "light" ? darkColors : lightColors)
+    .workout;
   const num = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 1 });
 
   const [title, setTitle] = useState("");
@@ -156,46 +158,32 @@ export function EditWorkoutSheet({ workout, visible, onClose, onSave }: Props) {
           </Section>
 
           <Section label={t("edit.type")}>
-            {/* Takvimin gün kutularıyla aynı dil: tipin renginde yıkanmış kutu, seçili olan koyu ve mürekkep çerçeveli */}
+            {/* Sade kutular: renk yalnızca ikonda. Seçili kutu, haftadaki seçili gün gibi mürekkep;
+                üstündeki ikon ters temanın tür rengini alır ki koyu zeminde de okunsun. */}
             <View style={styles.types} accessibilityRole="radiogroup">
               {RUN_TYPES.map((k) => {
                 const on = k === type;
-                const c = colors.workout[k];
                 return (
                   <Pressable
                     key={k}
                     onPress={() => setType(k)}
                     accessibilityRole="radio"
                     accessibilityState={{ checked: on }}
-                    style={[
+                    style={({ pressed }) => [
                       styles.type,
-                      {
-                        backgroundColor: withAlpha(
-                          c,
-                          on ? opacity.done : opacity.tint,
-                        ),
-                        borderColor: on
-                          ? colors.text.primary
-                          : withAlpha(c, opacity.muted),
-                        borderWidth: on ? 2 : 1,
-                      },
+                      on && styles.typeOn,
+                      pressed && !on && styles.typePressed,
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.typeDisc,
-                        { backgroundColor: withAlpha(c, opacity.tag) },
-                      ]}
-                    >
-                      <SymbolView
-                        name={WORKOUT_SYMBOL[k]}
-                        size={14}
-                        tintColor={on ? colors.text.primary : c}
-                        weight="bold"
-                      />
-                    </View>
+                    <SymbolView
+                      name={WORKOUT_SYMBOL[k]}
+                      size={17}
+                      tintColor={on ? inverseWorkout[k] : colors.workout[k]}
+                      weight="semibold"
+                    />
                     <AppText
                       variant="subhead"
+                      color={on ? colors.background : colors.text.primary}
                       style={styles.typeText}
                       numberOfLines={1}
                     >
@@ -400,15 +388,12 @@ const makeStyles = (t: Theme) =>
       flexDirection: "row",
       alignItems: "center",
       gap: t.space.sm + t.space.xxs,
-      padding: t.space.md,
-      borderRadius: t.radius.md + t.space.xxs,
+      minHeight: t.layout.minTouch + t.space.xs,
+      paddingHorizontal: t.space.md + t.space.xxs,
+      borderRadius: t.radius.md,
+      backgroundColor: t.colors.surface,
     },
-    typeDisc: {
-      width: t.layout.roundControl - t.space.xs - t.space.xxs,
-      height: t.layout.roundControl - t.space.xs - t.space.xxs,
-      borderRadius: t.radius.pill,
-      alignItems: "center",
-      justifyContent: "center",
-    },
+    typeOn: { backgroundColor: t.colors.text.primary },
+    typePressed: { backgroundColor: t.colors.surfaceVariant },
     typeText: { fontWeight: "600", flexShrink: 1 },
   });
