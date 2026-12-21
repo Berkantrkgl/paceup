@@ -4,9 +4,18 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import React, { useCallback, useContext, useEffect, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { initialWindowMetrics } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 
+import { WORKOUT_SHEET_DETENT } from "@/components/calendar/workoutSheetOptions";
 import {
   EditWorkoutSheet,
   type EditPayload,
@@ -38,6 +47,10 @@ type Load = "loading" | "ready" | "error";
 export default function WorkoutDetail() {
   const { t } = useTranslation();
   const { colors, theme } = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const sheetOpenHeight =
+    (windowHeight - (initialWindowMetrics?.insets.top ?? 0)) *
+    WORKOUT_SHEET_DETENT;
   const styles = useThemedStyles(makeStyles);
   const { getValidToken, refreshUserData } = useContext(AuthContext);
   // canReschedule: Takvim bu antrenmanın sunucunun taşıyacağı kaçan zincirde olduğunu söyler
@@ -177,16 +190,19 @@ export default function WorkoutDetail() {
   // --- Görünüm ---
   // Sheet'in dış görünümü her durumda aynı View kalır: iOS form sheet içeriğin kökü
   // değişince yeni içeriği çizmiyor (yükleme bitince sheet boş kalıyordu)
+  // Form sheet'te flex: 1 sheet'i doldurmuyor, kök içeriği kadar kalıyor: yükleyici ve hata
+  // en üste, tutamacın altına yapışıyordu. Yüksekliği açılış boyuna sabitleyip ortalıyoruz.
+  const openHeight = { height: sheetOpenHeight };
   if (load === "loading") {
     return (
-      <View style={styles.screen}>
+      <View style={[styles.screen, openHeight]}>
         <ScreenLoader />
       </View>
     );
   }
   if (load !== "ready" || !workout) {
     return (
-      <View style={[styles.screen, styles.center]}>
+      <View style={[styles.screen, styles.center, openHeight]}>
         <View style={styles.errorBlock}>
           <AppText
             variant="body"
