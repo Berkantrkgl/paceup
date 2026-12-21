@@ -287,6 +287,42 @@ async def record_token_usage(config: RunnableConfig, tokens_used: int) -> None:
         logger.error("Token usage could not be recorded (%d tokens): %s", tokens_used, result)
 
 
+def internal_chat_signature() -> str:
+    """chatapi → Django sohbet geçmişi kaydı imzası (Django: chat.views.internal_chat_signature)."""
+    import hashlib
+    import hmac
+
+    secret = os.environ["DJANGO_SECRET_KEY"].encode()
+    return hmac.new(secret, b"paceup-internal-chat-history", hashlib.sha256).hexdigest()
+
+
+async def record_chat_history(
+    config: RunnableConfig,
+    thread_id: str,
+    language: Optional[str],
+    messages: list,
+    plan_created: bool = False,
+) -> None:
+    """Bir turu kullanıcının sohbet geçmişine yazar (yalnızca v1.1; bkz. main.py)."""
+    messages = [m for m in messages if (m.get("text") or "").strip()]
+    if not messages:
+        return
+    result = await call_api(
+        "POST",
+        "/chat/conversations/record/",
+        config,
+        data={
+            "thread_id": thread_id,
+            "language": language or "",
+            "messages": messages,
+            "plan_created": plan_created,
+        },
+        headers={"X-PaceUp-Internal": internal_chat_signature()},
+    )
+    if "error" in result:
+        logger.error("Chat history could not be recorded: %s", result.get("error"))
+
+
 async def fetch_user_context_data(config: RunnableConfig) -> dict:
     # Üç Django çağrısı aynı anda (eskiden sırayla, her ajan adımında)
     user_data, stats_data, program_data = await asyncio.gather(

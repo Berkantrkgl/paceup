@@ -484,6 +484,8 @@ export function usePacerChat({ userId, onPlanMaybeCreated }: Options) {
           tool_call_id: toolId,
           tool_name: name,
           content: JSON.stringify(response),
+          // Sohbet geçmişinde görünen kısa hâli (yanıt balonundaki metin)
+          display: summary,
         },
       ]);
     },
@@ -513,6 +515,7 @@ export function usePacerChat({ userId, onPlanMaybeCreated }: Options) {
 
   return {
     loaded,
+    threadId,
     messages,
     isTyping,
     activeToolId,

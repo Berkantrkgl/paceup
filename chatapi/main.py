@@ -25,6 +25,7 @@ from agent.utils.helper_functions import (
     close_checkpointer,
     close_http_client,
     format_tool_response,
+    record_chat_history,
     init_checkpointer,
     record_token_usage,
 )
@@ -259,7 +260,14 @@ async def stream_chat(
         raise HTTPException(status_code=402, detail="Free AI quota exhausted")
     config["configurable"]["request_cache"].me = me
 
+    app_language = config["configurable"].get("app_language")
+    # Sohbet geçmişi (yalnızca v1.1): bu turun kullanıcı tarafı ve koçun metni
+    turn_in: list = []
+    coach_parts: list = [""]
+    plan_created = False
+
     async def event_generator():
+        nonlocal plan_created
         tokens_used = 0
 
         try:
@@ -272,6 +280,9 @@ async def stream_chat(
                 content_raw = last_msg["content"]
                 tool_name = last_msg.get("tool_name", "")
                 content_str = format_tool_response(tool_name, content_raw)
+                display = str(last_msg.get("display") or "").strip()
+                if display:
+                    turn_in.append({"role": "answer", "text": display})
                 try:
                     raw = (
                         json.loads(content_raw)
@@ -369,6 +380,7 @@ async def stream_chat(
                     )
 
                 user_text = extract_text_content(last_msg["content"])
+                turn_in.append({"role": "user", "text": user_text})
                 inputs = {"messages": [HumanMessage(content=user_text)]}
 
             async for chunk in graph.astream_events(
@@ -395,6 +407,7 @@ async def stream_chat(
                             )
 
                         if content:
+                            coach_parts[-1] += content
                             yield {
                                 "event": "token",
                                 "data": json.dumps(
@@ -458,6 +471,9 @@ async def stream_chat(
                                 ),
                             }
                         elif t_name_lower in NOTIFIABLE_BACKEND_TOOLS:
+                            coach_parts.append("")  # araçtan sonraki metin ayrı paragraf
+                            if t_name_lower == "create_workout_plan":
+                                plan_created = True
                             logger.info(
                                 "Backend tool invoked: %s", t_name_lower
                             )
@@ -486,6 +502,17 @@ async def stream_chat(
         finally:
             # Kota sayımı sunucuda: istemcinin bildirdiği sayı artık sayılmıyor.
             _spawn(record_token_usage(config, tokens_used))
+            if app_language:
+                coach_text = "\n\n".join(p.strip() for p in coach_parts if p.strip())
+                _spawn(
+                    record_chat_history(
+                        config,
+                        inp.thread_id,
+                        app_language,
+                        turn_in + [{"role": "coach", "text": coach_text}],
+                        plan_created=plan_created,
+                    )
+                )
 
     # Grafik, istemciden bağımsız bir görevde sonuna kadar çalışır ve olayları kuyruğa
     # yazar; SSE yalnızca kuyruğu okur. Kullanıcı cevap gelirken uygulamadan çıkarsa

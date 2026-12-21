@@ -38,4 +38,6 @@ urlpatterns = [
     # Dikkat: Burada 'stats/' prefixini ana dosyada veriyoruz.
     # Böylece apps/analytics/urls.py içindeki 'summary/' -> 'api/stats/summary/' olur.
     path('api/stats/', include('apps.analytics.urls')),
+    # Pacer sohbet geçmişi (v1.1)
+    path('api/', include('apps.chat.urls')),
 ]

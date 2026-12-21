@@ -137,6 +137,8 @@ def plan_change_rules(app_language: str | None) -> str:
 - Önce get_active_plan ile antrenmanları ve id'lerini al. Tamamlanmış (completed) antrenmanlara ve
   geçmiş günlere dokunma; bir güne tek antrenman; değişikliğin çevresini de düşün (taşınan uzun
   koşunun yanına zorlu antrenman düşmesin).
+- Tarihleri ve gün adlarını YALNIZCA get_active_plan'daki TAKVİM ve HAFTALAR'dan al; kendi bildiğin
+  takvime güvenme. Onay mesajındaki tarih ve gün adı apply_plan_changes'a vereceğinle aynı olsun.
 - Değişikliği kısa ve net özetleyip request_change_confirmation ile onay iste (metinle sorma).
   Onaylanırsa apply_plan_changes'ı çağır; kullanıcı başka bir şey isterse ona göre yeniden öner;
   vazgeçerse hiçbir şeyi değiştirme.

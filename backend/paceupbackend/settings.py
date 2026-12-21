@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     'apps.gamification',
     'apps.notifications',
     'apps.analytics',
+    'apps.chat',
 
     'rest_framework',
     'rest_framework_simplejwt',
@@ -265,3 +266,7 @@ if not DEBUG:
     SECURE_CONTENT_TYPE_NOSNIFF = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+
+
+# Pacer sohbet geçmişi (apps.chat): son mesajdan bu kadar gün sonra silinir.
+CHAT_HISTORY_RETENTION_DAYS = int(os.getenv("CHAT_HISTORY_RETENTION_DAYS", "180"))

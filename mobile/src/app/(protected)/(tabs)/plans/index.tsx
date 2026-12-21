@@ -49,6 +49,11 @@ import { ProgramSetupTool } from "@/components/chat/tools/ProgramSetupTool";
 import { RunnerProfileTool } from "@/components/chat/tools/RunnerProfileTool";
 import { PlanCard } from "@/components/plans/PlanCard";
 import { PlanHistoryFold } from "@/components/plans/PlanHistoryFold";
+import {
+  deleteConversation,
+  fetchConversations,
+  type ConversationSummary,
+} from "@/lib/conversations";
 import { PlansTour } from "@/components/tour/PlansTour";
 import { AppText } from "@/components/ui/AppText";
 import { Chip } from "@/components/ui/Chip";
@@ -175,10 +180,23 @@ export default function PlansScreen() {
     }
   }, [getValidToken]);
 
+  // ─── Önceki sohbetler (sunucudaki geçmiş) ───────────────
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const fetchChats = useCallback(async () => {
+    try {
+      const token = await getValidToken();
+      if (!token) return;
+      setConversations(await fetchConversations(token));
+    } catch {
+      // Geçmiş gelmezse yığın yalnızca planları gösterir
+    }
+  }, [getValidToken]);
+
   useFocusEffect(
     useCallback(() => {
       fetchPrograms();
-    }, [fetchPrograms]),
+      fetchChats();
+    }, [fetchPrograms, fetchChats]),
   );
 
   /** Pacer plan aracını çalıştırdı: planları yenile, yeni kurulanı bul. */
@@ -247,6 +265,8 @@ export default function PlansScreen() {
           chat.startNew();
           setDraft("");
           setFreshPlanId(null);
+          // Biten sohbet sunucuda geçmişe yazıldı: listeye gelsin
+          setTimeout(fetchChats, 800);
         },
       },
     ]);
@@ -340,6 +360,43 @@ export default function PlansScreen() {
     }
   };
 
+  const openChat = (c: ConversationSummary) =>
+    router.push({
+      pathname: "/(protected)/(tabs)/plans/conversation",
+      params: { id: c.id },
+    });
+
+  const chatOptions = (c: ConversationSummary) => {
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: c.title || t("plans.chatUntitled"),
+        options: [t("plans.chatDelete"), t("common.cancel")],
+        destructiveButtonIndex: 0,
+        cancelButtonIndex: 1,
+      },
+      (i) => {
+        if (i !== 0) return;
+        Alert.alert(t("plans.chatDeleteTitle"), t("plans.chatDeleteBody"), [
+          { text: t("common.cancel"), style: "cancel" },
+          {
+            text: t("plans.chatDelete"),
+            style: "destructive",
+            onPress: async () => {
+              try {
+                const token = await getValidToken();
+                if (!token) return;
+                await deleteConversation(token, c.id);
+                setConversations((list) => list.filter((x) => x.id !== c.id));
+              } catch {
+                Alert.alert(t("plans.chatLoadError"));
+              }
+            },
+          },
+        ]);
+      },
+    );
+  };
+
   const planOptions = (p: Program) => {
     const active = p.status === "active";
     const options = [
@@ -414,10 +471,16 @@ export default function PlansScreen() {
     [programs],
   );
 
+  const pastChats = useMemo(
+    () => conversations.filter((c) => c.thread_id !== chat.threadId),
+    [conversations, chat.threadId],
+  );
+
   const items = useMemo<Item[]>(() => {
     const out: Item[] = [{ key: "header", kind: "header" }];
     if (load === "error") out.push({ key: "loadError", kind: "loadError" });
-    if (past.length) out.push({ key: "history", kind: "history" });
+    if (past.length || pastChats.length)
+      out.push({ key: "history", kind: "history" });
 
     const threadPlanIds = new Set(
       chat.messages.filter((m) => m.sender === "plan").map((m) => m.planId),
@@ -470,7 +533,16 @@ export default function PlansScreen() {
       }
     }
     return out;
-  }, [load, past.length, active, chat.loaded, chat.messages, byId, t]);
+  }, [
+    load,
+    past.length,
+    pastChats.length,
+    active,
+    chat.loaded,
+    chat.messages,
+    byId,
+    t,
+  ]);
 
   // Ters liste: en yeni satır en altta ve listenin başı. Kısa sohbet yine üstten
   // başlar (contentContainer flexGrow + flex-end, ters çevrilmiş eksende).
@@ -575,6 +647,10 @@ export default function PlansScreen() {
           <View ref={planAnchorRef} collapsable={false}>
             <PlanHistoryFold
               plans={past}
+              conversations={pastChats}
+              planTitle={(id) => programs.find((p) => p.id === id)?.title}
+              onOpenChat={openChat}
+              onChatMore={chatOptions}
               expanded={historyOpen}
               onToggle={toggleHistory}
               onOpen={openPlan}

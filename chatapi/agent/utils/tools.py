@@ -527,9 +527,28 @@ async def get_active_plan(config: RunnableConfig) -> str:
             f"{w.get('id')} | {d.isoformat()} ({WEEKDAY_NAMES[d.weekday()]}) | {w.get('workout_type')} | "
             f"{w.get('planned_distance')} | {w.get('target_pace_seconds') or '-'} | {w.get('status')} | {w.get('title')}"
         )
+    # Gün adını tarihe çevirirken model yanılıyordu ("cumartesi" → pazartesi): takvim ver
+    monday = today - datetime.timedelta(days=today.weekday())
+    weeks = [
+        ("Bu hafta", monday),
+        ("Gelecek hafta", monday + datetime.timedelta(days=7)),
+        ("Ondan sonraki hafta", monday + datetime.timedelta(days=14)),
+    ]
+    lines.append(
+        "HAFTALAR: "
+        + "; ".join(
+            f"{name}: {m.isoformat()} (Mon) – {(m + datetime.timedelta(days=6)).isoformat()} (Sun)"
+            for name, m in weeks
+        )
+    )
+    cal = [today + datetime.timedelta(days=i) for i in range(22)]
+    lines.append(
+        "TAKVİM (gün adlarını tarihe çevirirken YALNIZCA bunu kullan): "
+        + ", ".join(f"{d.isoformat()} {WEEKDAY_NAMES[d.weekday()]}" for d in cal)
+    )
     lines.append(
         "KURALLAR: completed antrenmanlar ve geçmiş günler değiştirilemez; bir güne tek antrenman; "
-        "missed bir antrenman ileri bir güne taşınabilir."
+        "missed bir antrenman ileri bir güne taşınabilir. 'Bu hafta' bugünün haftası (pazartesi–pazar)."
     )
     return "\n".join(lines)
 
@@ -539,7 +558,11 @@ class PlanChange(BaseModel):
         ..., description="move: başka güne taşı; update: alanları değiştir; remove: kaldır; add: yeni antrenman"
     )
     workout_id: Optional[str] = Field(default=None, description="move/update/remove için get_active_plan'daki id")
-    date: Optional[str] = Field(default=None, description="move/add için YYYY-MM-DD")
+    date: Optional[str] = Field(default=None, description="move/add için YYYY-MM-DD (get_active_plan'daki TAKVİM'den)")
+    weekday: Optional[Literal["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]] = Field(
+        default=None,
+        description="move/add için ZORUNLU: date'in haftanın hangi günü olduğu (TAKVİM'deki gibi). Uyuşmazsa değişiklik reddedilir.",
+    )
     workout_type: Optional[Literal["easy", "tempo", "interval", "long"]] = None
     distance_km: Optional[float] = None
     target_pace_seconds: Optional[int] = Field(default=None, description="sn/km")
@@ -557,12 +580,34 @@ async def apply_plan_changes(changes: List[PlanChange], config: RunnableConfig) 
     Onaylanan değişiklikleri kullanıcının aktif planına uygular (hepsi ya da hiçbiri).
     YALNIZCA kullanıcı request_change_confirmation ile değişikliği ONAYLADIKTAN sonra çağır.
     """
+    # Model gün adını tarihe çevirirken yanılabiliyor (2027-01-04'ü cumartesi sandı):
+    # niyet edilen gün adıyla tarih uyuşmazsa hiçbir şey uygulanmaz, model düzeltir.
+    for c in changes:
+        data = c.model_dump() if hasattr(c, "model_dump") else dict(c)
+        if data.get("action") in ("move", "add"):
+            try:
+                d = datetime.date.fromisoformat(str(data.get("date")))
+            except ValueError:
+                return f"HATA: Geçersiz tarih {data.get('date')}; hiçbir şey değişmedi."
+            actual = WEEKDAY_NAMES[d.weekday()]
+            if not data.get("weekday"):
+                return "HATA: move/add için weekday zorunlu; hiçbir şey değişmedi. TAKVİM'e bakıp tekrar dene."
+            if data["weekday"] != actual:
+                return (
+                    f"HATA: {d.isoformat()} bir {actual} günü, {data['weekday']} değil. Hiçbir şey "
+                    "değişmedi. TAKVİM'den doğru tarihi bul; kullanıcıya yanlış tarih söylediysen düzelt."
+                )
+
     program = await _active_program(config)
     if "error" in program:
         return "HATA: Aktif plan bulunamadı; değişiklik uygulanmadı."
     payload = {
         "changes": [
-            {k: v for k, v in (c.model_dump() if hasattr(c, "model_dump") else dict(c)).items() if v is not None}
+            {
+                k: v
+                for k, v in (c.model_dump() if hasattr(c, "model_dump") else dict(c)).items()
+                if v is not None and k != "weekday"
+            }
             for c in changes
         ]
     }

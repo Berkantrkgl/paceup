@@ -24,6 +24,13 @@ PERIODIC_TASKS = [
         "schedule_type": Schedule.CRON,
         "cron": "0 3 * * *",  # her gece 03:00 UTC
     },
+    {
+        "name": "cleanup_chat_history",
+        "func": "django.core.management.call_command",
+        "args": "'cleanup_chat_history'",
+        "schedule_type": Schedule.CRON,
+        "cron": "15 3 * * *",  # her gece 03:15 UTC
+    },
 ]
 
 

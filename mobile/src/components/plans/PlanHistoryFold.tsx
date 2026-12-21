@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { AppText } from "@/components/ui/AppText";
 import { intlLocale } from "@/i18n";
+import type { ConversationSummary } from "@/lib/conversations";
 import type { Program } from "@/lib/workouts";
 import { useTheme } from "@/theme/ThemeContext";
 import { opacity, withAlpha, type Theme } from "@/theme/tokens";
@@ -14,31 +15,54 @@ import { planDates, planPercent } from "./PlanCard";
 
 type Props = {
   plans: Program[];
+  /** Önceki sohbetler (sunucudaki geçmiş; açık sohbet hariç) */
+  conversations?: ConversationSummary[];
+  /** Bir sohbette kurulan planın adı (aktif plan da olabilir) */
+  planTitle?: (id: string) => string | undefined;
   expanded: boolean;
   onToggle: () => void;
   onOpen: (p: Program) => void;
   onMore: (p: Program) => void;
+  onOpenChat?: (c: ConversationSummary) => void;
+  onChatMore?: (c: ConversationSummary) => void;
 };
 
 /**
- * Sohbetin başındaki katlanmış yığın: Pacer'la kurulmuş eski planlar.
- * Kapalıyken tek satır (sayı, adlar); açılınca her plan bir liste satırı.
+ * Sohbetin başındaki katlanmış yığın: önceki sohbetler ve Pacer'la kurulmuş eski planlar.
+ * Kapalıyken tek satır (sayı, adlar); açılınca her biri bir liste satırı.
  */
 export function PlanHistoryFold({
   plans,
+  conversations = [],
+  planTitle,
   expanded,
   onToggle,
   onOpen,
   onMore,
+  onOpenChat,
+  onChatMore,
 }: Props) {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const num = new Intl.NumberFormat(intlLocale());
+  const shortDate = new Intl.DateTimeFormat(intlLocale(), {
+    day: "numeric",
+    month: "short",
+  });
+  const total = plans.length + conversations.length;
+  const both = plans.length > 0 && conversations.length > 0;
+  const title = conversations.length
+    ? t("plans.historyAll")
+    : t("plans.history");
+  const names = [
+    ...conversations.map((c) => c.title || t("plans.chatUntitled")),
+    ...plans.map((p) => p.title),
+  ];
 
   return (
-    <View style={!expanded && plans.length > 1 ? styles.stacked : null}>
-      {!expanded && plans.length > 1 ? (
+    <View style={!expanded && total > 1 ? styles.stacked : null}>
+      {!expanded && total > 1 ? (
         <>
           <View style={[styles.leaf, styles.leafBack]} />
           <View style={[styles.leaf, styles.leafMid]} />
@@ -49,7 +73,7 @@ export function PlanHistoryFold({
           onPress={onToggle}
           accessibilityRole="button"
           accessibilityState={{ expanded }}
-          accessibilityLabel={`${t("plans.history")}, ${num.format(plans.length)}`}
+          accessibilityLabel={`${title}, ${num.format(total)}`}
           accessibilityHint={
             expanded ? t("plans.historyA11yClose") : t("plans.historyA11yOpen")
           }
@@ -57,18 +81,18 @@ export function PlanHistoryFold({
         >
           <View style={styles.count}>
             <AppText variant="subhead" style={styles.countText}>
-              {num.format(plans.length)}
+              {num.format(total)}
             </AppText>
           </View>
           <View style={styles.text}>
-            <AppText variant="headline">{t("plans.history")}</AppText>
+            <AppText variant="headline">{title}</AppText>
             {!expanded ? (
               <AppText
                 variant="subhead"
                 color={colors.text.secondary}
                 numberOfLines={1}
               >
-                {plans.map((p) => p.title).join(", ")}
+                {names.join(", ")}
               </AppText>
             ) : null}
           </View>
@@ -80,6 +104,81 @@ export function PlanHistoryFold({
           />
         </Pressable>
 
+        {expanded && both ? (
+          <AppText
+            variant="footnote"
+            color={colors.text.secondary}
+            style={styles.section}
+            accessibilityRole="header"
+          >
+            {t("plans.historyChats")}
+          </AppText>
+        ) : null}
+        {expanded
+          ? conversations.map((c) => {
+              const date = shortDate.format(new Date(c.last_message_at));
+              const plan = c.program_id ? planTitle?.(c.program_id) : undefined;
+              const name = c.title || t("plans.chatUntitled");
+              return (
+                <Pressable
+                  key={c.id}
+                  onPress={() => onOpenChat?.(c)}
+                  onLongPress={() => onChatMore?.(c)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("plans.chatA11y", {
+                    title: name,
+                    date,
+                  })}
+                  accessibilityActions={[
+                    { name: "longpress", label: t("plans.chatMoreA11y") },
+                  ]}
+                  onAccessibilityAction={() => onChatMore?.(c)}
+                  style={({ pressed }) => [
+                    styles.row,
+                    styles.planRow,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={[styles.mark, styles.markArchived]}>
+                    <SymbolView
+                      name="bubble.left"
+                      size={14}
+                      weight="bold"
+                      tintColor={colors.text.secondary}
+                    />
+                  </View>
+                  <View style={styles.text}>
+                    <AppText variant="headline" numberOfLines={2}>
+                      {name}
+                    </AppText>
+                    <AppText
+                      variant="subhead"
+                      color={colors.text.secondary}
+                      numberOfLines={1}
+                    >
+                      {plan ? `${date} · ${plan}` : date}
+                    </AppText>
+                  </View>
+                  <SymbolView
+                    name="chevron.right"
+                    size={14}
+                    weight="semibold"
+                    tintColor={colors.text.secondary}
+                  />
+                </Pressable>
+              );
+            })
+          : null}
+        {expanded && both ? (
+          <AppText
+            variant="footnote"
+            color={colors.text.secondary}
+            style={styles.section}
+            accessibilityRole="header"
+          >
+            {t("plans.historyPlans")}
+          </AppText>
+        ) : null}
         {expanded
           ? plans.map((p) => {
               const completed = p.status === "completed";
@@ -190,6 +289,14 @@ const makeStyles = (t: Theme) =>
       borderTopColor: t.colors.border,
     },
     pressed: { backgroundColor: t.colors.surfaceVariant },
+    section: {
+      fontWeight: "600",
+      paddingHorizontal: t.space.lg,
+      paddingTop: t.space.md,
+      paddingBottom: t.space.xs,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: t.colors.border,
+    },
     count: {
       minWidth: t.layout.dayMark + t.space.xs,
       height: t.layout.dayMark + t.space.xs,

@@ -41,6 +41,15 @@ const PlansLayout = () => {
           }}
         />
 
+        <Stack.Screen
+          name="conversation"
+          options={{
+            title: "",
+            headerBackTitle: t("plans.title"),
+            headerTintColor: colors.accent,
+          }}
+        />
+
         <Stack.Screen name="chatbot" options={{ headerShown: false }} />
       </Stack>
     </TabSafeArea>
