@@ -368,6 +368,7 @@ export function ProfileEditSheet({
       onSave={save}
       saveDisabled={invalid || saving}
       centered
+      keyboard={shown === "first_name" || shown === "last_name"}
     >
       {body()}
     </PickerSheet>

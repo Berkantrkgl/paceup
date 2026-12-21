@@ -14,8 +14,6 @@ import {
   ActionSheetIOS,
   Alert,
   FlatList,
-  Keyboard,
-  KeyboardAvoidingView,
   type ScrollView,
   LayoutAnimation,
   StyleSheet,
@@ -27,8 +25,10 @@ import Animated, {
   FadeIn,
   FadeInDown,
   LinearTransition,
+  useAnimatedStyle,
   useReducedMotion,
 } from "react-native-reanimated";
+import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 
@@ -143,21 +143,13 @@ export default function PlansScreen() {
   const planAnchorRef = useRef<View>(null);
   /** Açılışta zaten var olan satırlar canlandırılmaz (saklanan sohbet geri gelirken). */
   const initialKeys = useRef<Set<string> | null>(null);
-  // Klavye açıkken mesaj kutusu sekme çubuğunun payını bırakmaz: klavyenin üstüne oturur.
-  // "will" olayları: değişim klavyenin kendi animasyonuyla aynı anda olur.
-  const [keyboardUp, setKeyboardUp] = useState(false);
-  useEffect(() => {
-    const show = Keyboard.addListener("keyboardWillShow", () =>
-      setKeyboardUp(true),
-    );
-    const hide = Keyboard.addListener("keyboardWillHide", () =>
-      setKeyboardUp(false),
-    );
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
+  // Mesaj kutusu klavyeyi her karede izler (parmakla sürükleyip kapatırken de):
+  // alt pay klavye yüksekliği ya da sekme çubuğu, hangisi büyükse.
+  const { height: keyboardHeight } = useReanimatedKeyboardAnimation();
+  const tabInset = insets.bottom;
+  const keyboardPad = useAnimatedStyle(() => ({
+    paddingBottom: Math.max(-keyboardHeight.value, tabInset),
+  }));
 
   const todayKey = toDateKey(new Date());
 
@@ -681,7 +673,7 @@ export default function PlansScreen() {
 
   return (
     <View style={styles.screen}>
-      <KeyboardAvoidingView style={styles.screen} behavior="padding">
+      <Animated.View style={[styles.screen, keyboardPad]}>
         {!chat.loaded || load === "loading" ? (
           <View style={[styles.loading, { paddingTop: insets.top }]}>
             <PaceSpinner size="large" color={colors.text.secondary} />
@@ -718,13 +710,12 @@ export default function PlansScreen() {
           onSend={sendDraft}
           onFocus={scrollToNewest}
           onNewChat={hasMessages ? startNewChat : undefined}
-          bottomInset={keyboardUp ? 0 : insets.bottom}
           mode={composerMode}
           quotaLow={quotaLow}
           blocked={!chat.canUseChat}
           onPremium={openPremium}
         />
-      </KeyboardAvoidingView>
+      </Animated.View>
 
       {/* Durum çubuğunun arkası opak: kayan sohbet saatin altında görünmez */}
       <View

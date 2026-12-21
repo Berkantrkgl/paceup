@@ -1,6 +1,7 @@
 // Pacer'ın "planı kurayım mı?" sorusu: evet, değişiklik iste ya da şimdilik kurma.
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
+import Markdown from "react-native-markdown-display";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
@@ -8,6 +9,7 @@ import {
   QuestionCard,
   StepFade,
 } from "@/components/chat/questions/QuestionKit";
+import { markdownStyles } from "@/components/chat/ChatRows";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { useTheme } from "@/theme/ThemeContext";
@@ -25,8 +27,9 @@ interface Props {
 
 export const PlanConfirmationTool = ({ onSubmit, message }: Props) => {
   const { t } = useTranslation();
-  const { colors, isDark } = useTheme();
+  const { colors, isDark, theme } = useTheme();
   const styles = useThemedStyles(makeStyles);
+  const md = useMemo(() => markdownStyles(theme), [theme]);
   const [changing, setChanging] = useState(false);
   const [feedback, setFeedback] = useState("");
 
@@ -78,7 +81,8 @@ export const PlanConfirmationTool = ({ onSubmit, message }: Props) => {
 
   return (
     <QuestionCard title={t("questions.confirmTitle")}>
-      {message ? <AppText variant="body">{message}</AppText> : null}
+      {/* Pacer bu mesajı Markdown'la yazıyor (kalın, liste): satırlarıyla aynı çizilir */}
+      {message ? <Markdown style={md}>{message}</Markdown> : null}
       <View style={styles.actions}>
         <Button
           label={t("questions.confirmYes")}

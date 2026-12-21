@@ -435,6 +435,7 @@ export function PickerSheet({
   onSave,
   saveDisabled,
   centered = false,
+  keyboard = false,
   children,
 }: {
   visible: boolean;
@@ -443,6 +444,11 @@ export function PickerSheet({
   onSave: () => void;
   saveDisabled?: boolean;
   centered?: boolean;
+  /**
+   * İçinde klavye açan bir alan var: kart ekranın tam ortasında kalır, klavye gelince
+   * yerinden oynamaz (küçük kart ortada klavyenin üstünde kalıyor).
+   */
+  keyboard?: boolean;
   children: React.ReactNode;
 }) {
   const { t } = useTranslation();
@@ -490,7 +496,11 @@ export function PickerSheet({
         statusBarTranslucent
         onRequestClose={onCancel}
       >
-        <KeyboardAvoidingView behavior="padding" style={styles.scrim}>
+        <KeyboardAvoidingView
+          behavior="padding"
+          enabled={!keyboard}
+          style={styles.scrim}
+        >
           {/* Kartın dışı: dokununca Vazgeç */}
           <Pressable
             style={StyleSheet.absoluteFill}

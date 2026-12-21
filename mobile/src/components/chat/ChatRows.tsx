@@ -214,7 +214,8 @@ export function NoticeRow({
 
 // ─── Stiller ────────────────────────────────────────────────
 
-function markdownStyles(t: Theme) {
+/** Pacer'ın metni için Markdown stilleri (satırlar ve onay kartı aynı görünür). */
+export function markdownStyles(t: Theme) {
   const text = { ...t.type.body, color: t.colors.text.primary };
   return StyleSheet.create({
     body: text,
