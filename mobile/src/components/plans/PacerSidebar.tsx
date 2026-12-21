@@ -67,6 +67,9 @@ type Props = {
   hasMoreChats?: boolean;
   loadingMoreChats?: boolean;
   onLoadMoreChats?: () => void;
+  /** Çubuğun içinde açılan katman (seçenek menüsü): iOS aynı ekrandan ikinci modalı sunmuyor,
+   *  çubuğun üstündeki menü onun modalının içinde olmalı. */
+  overlay?: React.ReactNode;
 };
 
 export function PacerSidebar({
@@ -83,6 +86,7 @@ export function PacerSidebar({
   hasMoreChats = false,
   loadingMoreChats = false,
   onLoadMoreChats,
+  overlay,
 }: Props) {
   const { t } = useTranslation();
   const { colors, theme } = useTheme();
@@ -318,6 +322,7 @@ export function PacerSidebar({
             </ScrollView>
           </Animated.View>
         </GestureDetector>
+        {overlay}
       </GestureHandlerRootView>
     </Modal>
   );

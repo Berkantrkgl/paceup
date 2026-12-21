@@ -1,7 +1,12 @@
 // Planlama: Pacer'la tek sohbet. Planlar sohbetin ürünü; kurulduğu yerde kart olarak
 // durur, eskileri sohbetin başındaki "Geçmiş planlar" yığınında.
 
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import {
+  useFocusEffect,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from "expo-router";
 import React, {
   useCallback,
   useContext,
@@ -11,7 +16,6 @@ import React, {
   useState,
 } from "react";
 import {
-  ActionSheetIOS,
   Alert,
   FlatList,
   Pressable,
@@ -59,6 +63,7 @@ import {
   type ConversationSummary,
 } from "@/lib/conversations";
 import { PlansTour } from "@/components/tour/PlansTour";
+import { ActionMenu, type MenuSpec } from "@/components/ui/ActionMenu";
 import { AppText } from "@/components/ui/AppText";
 import { Chip } from "@/components/ui/Chip";
 import { ScreenLoader } from "@/components/ui/ScreenLoader";
@@ -129,6 +134,7 @@ export default function PlansScreen() {
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const navigation = useNavigation();
   const reducedMotion = useReducedMotion();
   // ?prefill=… girişi doldurur; ?history=1 kenar çubuğunu (Geçmiş) açar
   // ?focus=1 mesaj kutusuna odaklanır (klavye açılır)
@@ -143,6 +149,16 @@ export default function PlansScreen() {
   const [programs, setPrograms] = useState<Program[]>([]);
   const [load, setLoad] = useState<"loading" | "ready" | "error">("loading");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [menu, setMenu] = useState<MenuSpec | null>(null);
+  /** Menü kenar çubuğundan açıldıysa onun modalının içinde çizilir */
+  const [menuInSidebar, setMenuInSidebar] = useState(false);
+  // Güncel durum ref'ten: kenar çubuğundan bekletilen eylem, çubuk kapandıktan sonra çalışır
+  const sidebarOpenRef = useRef(false);
+  sidebarOpenRef.current = sidebarOpen;
+  const openMenu = (m: MenuSpec) => {
+    setMenuInSidebar(sidebarOpenRef.current);
+    setMenu(m);
+  };
   const [draft, setDraft] = useState("");
   const [freshPlanId, setFreshPlanId] = useState<string | null>(null);
 
@@ -324,25 +340,29 @@ export default function PlansScreen() {
         runOnJS(setSidebarOpen)(true);
     });
 
+  /** Geçmişteki bir sohbeti açık sohbet yapar: kaldığı yerden devam edilir. */
+  const resumeChat = async (id: string) => {
+    try {
+      const token = await getValidToken();
+      if (!token) return;
+      const detail = await fetchConversation(token, id);
+      if (detail.thread_id !== chat.threadId) {
+        chat.resume(detail.thread_id, toChatMessages(detail));
+        setDraft("");
+        setFreshPlanId(null);
+        scrollToNewest();
+        // Bırakılan sohbet kenar çubuğuna, devam edilen listeden çıkar
+        setTimeout(fetchChats, 800);
+      }
+    } catch {
+      Alert.alert(t("plans.chatLoadError"));
+    }
+  };
+
   useEffect(() => {
     if (!resume || !chat.loaded) return;
     router.setParams({ resume: undefined });
-    (async () => {
-      try {
-        const token = await getValidToken();
-        if (!token) return;
-        const detail = await fetchConversation(token, resume);
-        if (detail.thread_id !== chat.threadId) {
-          chat.resume(detail.thread_id, toChatMessages(detail));
-          setDraft("");
-          setFreshPlanId(null);
-          // Bırakılan sohbet kenar çubuğuna, devam edilen listeden çıkar
-          setTimeout(fetchChats, 800);
-        }
-      } catch {
-        Alert.alert(t("plans.chatLoadError"));
-      }
-    })();
+    resumeChat(resume);
     // yalnızca bağlantı gelince
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resume, chat.loaded]);
@@ -361,6 +381,28 @@ export default function PlansScreen() {
     fn?.();
   };
 
+  /** Kenar çubuğundan açılan sayfadan geri gelince çubuk yeniden açılır (kaldığı yer). */
+  const reopenSidebar = useRef(false);
+  /** Kenar çubuğundan bir sayfa açılır; geri dönüşte çubuk açık gelsin. */
+  const pageFromSidebar = (fn: () => void) =>
+    fromSidebar(() => {
+      reopenSidebar.current = true;
+      fn();
+    });
+  // Geri dönüş animasyonu bitince açılır: geçiş sürerken sunulan modal geri tuşunu kilitleyebilir
+  useEffect(
+    () =>
+      navigation.addListener(
+        "transitionEnd" as never,
+        (e: { data?: { closing?: boolean } }) => {
+          if (e.data?.closing || !reopenSidebar.current) return;
+          reopenSidebar.current = false;
+          setSidebarOpen(true);
+        },
+      ),
+    [navigation],
+  );
+
   const openDetails = (p: Program) =>
     router.push({
       pathname: "/(protected)/(tabs)/plans/plan_details",
@@ -376,23 +418,29 @@ export default function PlansScreen() {
       openDetails(p);
       return;
     }
-    // Aktif plan: Takvim'de mi (günler ve ay), detayda mı (özet ve haftalar) görülsün, sorulur
-    ActionSheetIOS.showActionSheetWithOptions(
-      {
-        title: p.title,
-        options: [
-          t("plans.showInCalendar"),
-          t("plans.showDetails"),
-          t("common.cancel"),
-        ],
-        cancelButtonIndex: 2,
-        userInterfaceStyle: theme.name,
+    // Aktif plan: Takvim'de mi (günler ve ay), detayda mı (özet ve haftalar) görülsün, sorulur.
+    // Takvim'e gidilir ya da vazgeçilirse sayfa açılmadı: çubuk geri dönüşü beklemez.
+    const leave = () => {
+      const back = reopenSidebar.current;
+      reopenSidebar.current = false;
+      return back;
+    };
+    openMenu({
+      title: p.title,
+      actions: [
+        {
+          label: t("plans.showInCalendar"),
+          onPress: () => {
+            leave();
+            router.navigate("/(protected)/(tabs)/calendar");
+          },
+        },
+        { label: t("plans.showDetails"), onPress: () => openDetails(p) },
+      ],
+      onCancel: () => {
+        if (leave()) setSidebarOpen(true);
       },
-      (index) => {
-        if (index === 0) router.navigate("/(protected)/(tabs)/calendar");
-        if (index === 1) openDetails(p);
-      },
-    );
+    });
   };
 
   const planRequest = async (
@@ -419,61 +467,46 @@ export default function PlansScreen() {
     }
   };
 
-  const openChat = (c: ConversationSummary) =>
-    router.push({
-      pathname: "/(protected)/(tabs)/plans/conversation",
-      params: { id: c.id },
-    });
+  // Eski sohbete dokununca doğrudan açılır (ara "Sohbete devam et" sayfası yok).
+  // conversation.tsx eski bağlantılar için duruyor.
+  const openChat = (c: ConversationSummary) => resumeChat(c.id);
 
   const chatOptions = (c: ConversationSummary) => {
-    ActionSheetIOS.showActionSheetWithOptions(
-      {
-        title: c.title || t("plans.chatUntitled"),
-        options: [t("plans.chatDelete"), t("common.cancel")],
-        destructiveButtonIndex: 0,
-        cancelButtonIndex: 1,
-      },
-      (i) => {
-        if (i !== 0) return;
-        Alert.alert(t("plans.chatDeleteTitle"), t("plans.chatDeleteBody"), [
-          { text: t("common.cancel"), style: "cancel" },
-          {
-            text: t("plans.chatDelete"),
-            style: "destructive",
-            onPress: async () => {
-              try {
-                const token = await getValidToken();
-                if (!token) return;
-                await deleteConversation(token, c.id);
-                setConversations((list) => list.filter((x) => x.id !== c.id));
-              } catch {
-                Alert.alert(t("plans.chatLoadError"));
-              }
-            },
+    const confirmDelete = () =>
+      Alert.alert(t("plans.chatDeleteTitle"), t("plans.chatDeleteBody"), [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("plans.chatDelete"),
+          style: "destructive",
+          onPress: async () => {
+            try {
+              const token = await getValidToken();
+              if (!token) return;
+              await deleteConversation(token, c.id);
+              setConversations((list) => list.filter((x) => x.id !== c.id));
+            } catch {
+              Alert.alert(t("plans.chatLoadError"));
+            }
           },
-        ]);
-      },
-    );
+        },
+      ]);
+    openMenu({
+      title: c.title || t("plans.chatUntitled"),
+      actions: [
+        {
+          label: t("plans.chatDelete"),
+          destructive: true,
+          onPress: confirmDelete,
+        },
+      ],
+    });
   };
 
   const planOptions = (p: Program) => {
     const active = p.status === "active";
-    const options = [
-      active ? t("plans.archive") : t("plans.activate"),
-      t("plans.delete"),
-      t("common.cancel"),
-    ];
-    ActionSheetIOS.showActionSheetWithOptions(
-      {
-        title: p.title,
-        options,
-        destructiveButtonIndex: 1,
-        cancelButtonIndex: 2,
-        userInterfaceStyle: theme.name,
-      },
-      (index) => {
-        if (index === 0 && active) {
-          // Aktif plan gidince Ana Sayfa ve Takvim boşalır: önce sorulur
+    const toggle = () =>
+      active
+        ? // Aktif plan gidince Ana Sayfa ve Takvim boşalır: önce sorulur
           Alert.alert(
             t("plans.archiveConfirm", { title: p.title }),
             t("plans.archiveConfirmBody"),
@@ -485,9 +518,8 @@ export default function PlansScreen() {
                   planRequest(p, "PATCH", "", { status: "inactive" }),
               },
             ],
-          );
-        } else if (index === 0) {
-          Alert.alert(
+          )
+        : Alert.alert(
             t("plans.activate"),
             t("plans.activateConfirm", { title: p.title }),
             [
@@ -498,23 +530,32 @@ export default function PlansScreen() {
               },
             ],
           );
-        } else if (index === 1) {
-          Alert.alert(
-            t("plans.delete"),
-            t("plans.deleteConfirm", { title: p.title }),
-            [
-              { text: t("common.cancel"), style: "cancel" },
-              {
-                text: t("plans.delete"),
-                style: "destructive",
-                onPress: () => planRequest(p, "DELETE", ""),
-              },
-            ],
-          );
-        }
-      },
-    );
+    const remove = () =>
+      Alert.alert(
+        t("plans.delete"),
+        t("plans.deleteConfirm", { title: p.title }),
+        [
+          { text: t("common.cancel"), style: "cancel" },
+          {
+            text: t("plans.delete"),
+            style: "destructive",
+            onPress: () => planRequest(p, "DELETE", ""),
+          },
+        ],
+      );
+    openMenu({
+      title: p.title,
+      actions: [
+        {
+          label: active ? t("plans.archive") : t("plans.activate"),
+          onPress: toggle,
+        },
+        { label: t("plans.delete"), destructive: true, onPress: remove },
+      ],
+    });
   };
+
+  const actionMenu = <ActionMenu menu={menu} onClose={() => setMenu(null)} />;
 
   // ─── Sohbetin satırları ──────────────────────────────────
   const byId = useMemo(
@@ -891,14 +932,17 @@ export default function PlansScreen() {
         onNewChat={() =>
           fromSidebar(() => (hasMessages ? startNewChat() : undefined))
         }
-        onOpenPlan={(p) => fromSidebar(() => openPlan(p))}
+        onOpenPlan={(p) => pageFromSidebar(() => openPlan(p))}
         onPlanMore={planOptions}
         onOpenChat={(c) => fromSidebar(() => openChat(c))}
         onChatMore={chatOptions}
         hasMoreChats={hasMoreChats}
         loadingMoreChats={loadingMoreChats}
         onLoadMoreChats={loadMoreChats}
+        overlay={menuInSidebar ? actionMenu : null}
       />
+
+      {menuInSidebar ? null : actionMenu}
 
       <PlansTour
         highlightRefs={{ chatbot: composerRef, planList: sidebarButtonRef }}
