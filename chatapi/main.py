@@ -408,11 +408,8 @@ async def stream_chat(
                 inputs = {"messages": [HumanMessage(content=user_text)]}
 
             async for chunk in graph.astream_events(
-                inputs, config=config, version="v1"
+                inputs, config=config, version="v2"
             ):
-                if await req.is_disconnected():
-                    break
-
                 kind = chunk["event"]
 
                 if kind == "on_chat_model_stream":
@@ -522,7 +519,27 @@ async def stream_chat(
             # Kota sayımı sunucuda: istemcinin bildirdiği sayı artık sayılmıyor.
             _spawn(record_token_usage(config, tokens_used))
 
-    return EventSourceResponse(event_generator())
+    # Grafik, istemciden bağımsız bir görevde sonuna kadar çalışır ve olayları kuyruğa
+    # yazar; SSE yalnızca kuyruğu okur. Kullanıcı cevap gelirken uygulamadan çıkarsa
+    # eskiden çalışma iptal oluyordu: Bedrock çağrısı yine ücretleniyor ama kotaya
+    # yazılmıyor, plan kuruluyorsa yarıda kalıyordu. Şimdi plan kurulur, durum
+    # kaydedilir, kullanım sayılır.
+    queue: asyncio.Queue = asyncio.Queue()
+
+    async def pump():
+        try:
+            async for evt in event_generator():
+                queue.put_nowait(evt)
+        finally:
+            queue.put_nowait(None)
+
+    _spawn(pump())
+
+    async def stream():
+        while (evt := await queue.get()) is not None:
+            yield evt
+
+    return EventSourceResponse(stream())
 
 
 if __name__ == "__main__":
