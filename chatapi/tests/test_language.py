@@ -27,6 +27,11 @@ class LanguageTests(unittest.TestCase):
         self.assertIn("O DİLDE", rule)
         self.assertIn("English", rule)
 
+    def test_plan_change_tools_only_for_v11(self):
+        from agent.utils.prompts import plan_change_rules
+        self.assertEqual(plan_change_rules(None), "")
+        self.assertIn("apply_plan_changes", plan_change_rules("tr"))
+
     def test_template_formats(self):
         text = AGENT_SYSTEM_PROMPT_TEMPLATE.format(
             coach_name="Pacer",
@@ -34,6 +39,7 @@ class LanguageTests(unittest.TestCase):
             summary="-",
             user_info="{}",
             language_reminder="",
+            plan_change_rules="",
         )
         self.assertIn("Sen **Pacer**", text)
         self.assertNotIn("{language_rule}", text)

@@ -368,8 +368,14 @@ export function usePacerChat({ userId, onPlanMaybeCreated }: Options) {
       });
 
       // Plan üretme aracı çalışıyor: bekleme satırı, ardından yeni bir Pacer satırı
-      es.addEventListener("tool_use_notification", () => {
+      es.addEventListener("tool_use_notification", (event) => {
         planToolRan = true;
+        let tool: string | undefined;
+        try {
+          tool = event.data ? JSON.parse(event.data).name : undefined;
+        } catch {
+          // ad yoksa plan kurma sayılır
+        }
         flush();
         const prevId = aiId;
         aiId = nextId("ai");
@@ -381,6 +387,7 @@ export function usePacerChat({ userId, onPlanMaybeCreated }: Options) {
           {
             id: nextId("working"),
             sender: "system_info",
+            tool,
             timestamp: new Date(),
           },
         ]);

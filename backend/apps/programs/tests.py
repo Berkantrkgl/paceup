@@ -70,3 +70,74 @@ class RestartProgramTests(APITestCase):
         res = self.client.post(self.url, {"start_date": self.next_monday().isoformat()}, format="json")
         self.assertEqual(res.status_code, 404)
         self.assertEqual(Program.objects.count(), 2)
+
+
+class ApplyChangesTests(APITestCase):
+    """POST /programs/:id/apply_changes/ — Pacer'ın aktif plandaki değişiklikleri."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="c", email="c@x.com", password="pw123456")
+        self.other = User.objects.create_user(username="d", email="d@x.com", password="pw123456")
+        today = timezone.localdate()
+        self.d = lambda n: today + dt.timedelta(days=n)
+        self.plan = Program.objects.create(
+            user=self.user, title="10K", goal="10K", start_date=self.d(-7),
+            end_date=self.d(14), duration_weeks=3, status="active",
+        )
+        self.done = Workout.objects.create(
+            program=self.plan, title="done", workout_type="easy", scheduled_date=self.d(-2),
+            planned_distance=5, status="completed", is_completed=True,
+        )
+        self.easy = Workout.objects.create(
+            program=self.plan, title="easy", workout_type="easy", scheduled_date=self.d(2),
+            planned_distance=5, target_pace_seconds=360,
+        )
+        self.long = Workout.objects.create(
+            program=self.plan, title="long", workout_type="long", scheduled_date=self.d(6),
+            planned_distance=12, target_pace_seconds=380,
+        )
+        self.url = f"/api/programs/{self.plan.id}/apply_changes/"
+
+    def post(self, changes, user=None):
+        self.client.force_authenticate(user or self.user)
+        return self.client.post(self.url, {"changes": changes}, format="json")
+
+    def test_move_update_remove_add(self):
+        res = self.post([
+            {"action": "move", "workout_id": str(self.long.id), "date": self.d(5).isoformat()},
+            {"action": "update", "workout_id": str(self.easy.id), "distance_km": 3, "workout_type": "easy"},
+            {"action": "add", "date": self.d(20).isoformat(), "workout_type": "tempo", "distance_km": 6, "title": "Tempo"},
+        ])
+        self.assertEqual(res.status_code, 200, res.data)
+        self.long.refresh_from_db(); self.easy.refresh_from_db(); self.plan.refresh_from_db()
+        self.assertEqual(self.long.scheduled_date, self.d(5))
+        self.assertEqual(self.easy.planned_distance, 3)
+        self.assertEqual(self.easy.planned_duration, 20)  # 3 km × 6:00 = 18 → 20
+        self.assertEqual(self.plan.end_date, self.d(20))
+        self.assertEqual(self.plan.total_workouts_count, 4)
+        res = self.post([{"action": "remove", "workout_id": str(self.easy.id)}])
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(Workout.objects.filter(id=self.easy.id).exists())
+
+    def test_completed_and_past_are_refused(self):
+        self.assertEqual(self.post([{"action": "remove", "workout_id": str(self.done.id)}]).status_code, 400)
+        self.assertEqual(
+            self.post([{"action": "move", "workout_id": str(self.easy.id), "date": self.d(-5).isoformat()}]).status_code,
+            400,
+        )
+
+    def test_collision_applies_nothing(self):
+        res = self.post([
+            {"action": "update", "workout_id": str(self.easy.id), "distance_km": 9},
+            {"action": "move", "workout_id": str(self.long.id), "date": self.d(2).isoformat()},
+        ])
+        self.assertEqual(res.status_code, 400)
+        self.easy.refresh_from_db(); self.long.refresh_from_db()
+        self.assertEqual(self.easy.planned_distance, 5)
+        self.assertEqual(self.long.scheduled_date, self.d(6))
+
+    def test_other_user_and_inactive_plan(self):
+        res = self.post([{"action": "remove", "workout_id": str(self.easy.id)}], user=self.other)
+        self.assertEqual(res.status_code, 404)
+        self.plan.status = "inactive"; self.plan.save()
+        self.assertEqual(self.post([{"action": "remove", "workout_id": str(self.easy.id)}]).status_code, 400)

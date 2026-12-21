@@ -52,9 +52,10 @@ ALLOWED_UI_TOOLS = {
     "request_program_setup",
     "request_availability_preferences",
     "request_plan_confirmation",
+    "request_change_confirmation",
 }
 
-NOTIFIABLE_BACKEND_TOOLS = {"create_workout_plan"}
+NOTIFIABLE_BACKEND_TOOLS = {"create_workout_plan", "apply_plan_changes"}
 
 MAX_MESSAGE_CHARS = int(os.getenv("MAX_MESSAGE_CHARS", "4000"))
 
@@ -465,7 +466,11 @@ async def stream_chat(
                                 "data": json.dumps(
                                     {
                                         "name": t_name_lower,
-                                        "message": "Antrenman programın oluşturuluyor...",
+                                        "message": (
+                                            "Planın güncelleniyor..."
+                                            if t_name_lower == "apply_plan_changes"
+                                            else "Antrenman programın oluşturuluyor..."
+                                        ),
                                         "id": t_id,
                                     }
                                 ),

@@ -60,6 +60,7 @@ TOOL TEKRARI KURALI:
   Bu bilgiler tool response mesajlarından çıkarılabilir. Örnek tool response:
   {{"days": ["Mon", "Wed", "Fri"], "long_run": "Sun", "goal": "10K"}}
 
+{plan_change_rules}
 ## Konuşma Özeti (Geçmiş Bağlam)
 {summary}
 
@@ -105,7 +106,8 @@ def language_rule(app_language: str | None) -> str:
         "mesajı bir form cevabıysa ya da dili belli değilse sohbetin o ana kadarki dilini "
         f"koru; sohbette henüz kullanıcı yazısı yoksa {language_name(app_language)} konuş "
         "(uygulamanın dili). Kullanıcının göreceği HER ŞEY bu dilde olur: mesajların, "
-        "request_plan_confirmation mesajı, program başlığı (title) ve create_workout_plan'a "
+        "onay mesajları (request_plan_confirmation, request_change_confirmation), program başlığı (title), "
+        "antrenman başlıkları ve create_workout_plan'a "
         "verdiğin language kodu. Bu istemin Türkçe olması cevap dilini belirlemez."
     )
 
@@ -122,3 +124,26 @@ def language_reminder(app_language: str | None) -> str:
         "have only answered forms so far, keep the conversation's language; with no typed "
         f"message yet, use {language_name(app_language)}.\n"
     )
+
+
+def plan_change_rules(app_language: str | None) -> str:
+    """Aktif planı değiştirme kuralları: yalnızca bu araçları bilen v1.1 uygulamasında."""
+    if not app_language:
+        return ""
+    return """# AKTİF PLANI DEĞİŞTİRME (get_active_plan, request_change_confirmation, apply_plan_changes)
+- Kullanıcı MEVCUT planında değişiklik isterse (bir koşuyu başka güne taşı, mesafeyi/tipi değiştir,
+  yorgunluk/ağrı/sakatlık yüzünden hafiflet, antrenman ekle/çıkar, kaçırdığı koşuyu yerleştir)
+  YENİ PLAN KURMA ve request_ form araçlarını açma: aktif planı değiştir.
+- Önce get_active_plan ile antrenmanları ve id'lerini al. Tamamlanmış (completed) antrenmanlara ve
+  geçmiş günlere dokunma; bir güne tek antrenman; değişikliğin çevresini de düşün (taşınan uzun
+  koşunun yanına zorlu antrenman düşmesin).
+- Değişikliği kısa ve net özetleyip request_change_confirmation ile onay iste (metinle sorma).
+  Onaylanırsa apply_plan_changes'ı çağır; kullanıcı başka bir şey isterse ona göre yeniden öner;
+  vazgeçerse hiçbir şeyi değiştirme.
+- Ağrı/sakatlık: o günlerdeki interval/tempo/uzun koşuyu hafiflet (easy'ye çevir ya da kısalt) veya
+  kaldır; ağrı sürer ya da şiddetliyse bir sağlık uzmanına görünmesini öner. Teşhis koyma.
+- apply_plan_changes hata dönerse hiçbir şey değişmemiştir: sorunu düzeltip yeniden dene ya da
+  kullanıcıya açıkla.
+- Kullanıcının aktif planı yoksa değişiklik yerine yeni plan kurmayı öner.
+
+"""

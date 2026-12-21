@@ -10,7 +10,7 @@ import logging
 import math
 import re
 
-from agent.utils.helper_functions import call_api, fetch_user_info_for_program_creation
+from agent.utils.helper_functions import call_api, fetch_user_info_for_program_creation, get_me
 from agent.utils.config import *
 from agent.utils.prompts import language_name, normalize_language
 
@@ -479,3 +479,115 @@ def request_plan_confirmation(message: str) -> str:
         message: The confirmation question to display to the user (e.g., 'Programını oluşturmaya hazır mısın?')
     """
     return "UI_TRIGGER: PLAN_CONFIRMATION_MODAL"
+
+
+# ============================================================
+# ✏️ AKTİF PLANI DEĞİŞTİRME (yalnızca v1.1 uygulamasına açık; bkz. nodes.py)
+# ============================================================
+
+WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+async def _active_program(config: RunnableConfig) -> dict:
+    me = await get_me(config)
+    pid = me.get("active_program_id") if isinstance(me, dict) else None
+    if not pid:
+        return {"error": "no_active_plan"}
+    return await call_api("GET", f"/programs/{pid}/", config)
+
+
+@tool
+async def get_active_plan(config: RunnableConfig) -> str:
+    """
+    Kullanıcının AKTİF planındaki antrenmanları id'leriyle listeler (geçen haftadan itibaren).
+    Kullanıcı mevcut planında bir değişiklik istediğinde (günü taşı, mesafeyi değiştir,
+    hafiflet, antrenman ekle/çıkar) değişikliği önermeden ÖNCE çağır. Argüman yok.
+    """
+    program = await _active_program(config)
+    if program.get("error") == "no_active_plan":
+        return "Kullanıcının aktif planı yok. Değişiklik yerine yeni plan akışını öner."
+    if "error" in program:
+        return f"HATA: Plan okunamadı: {program['error']}"
+
+    today = datetime.date.today()
+    since = today - datetime.timedelta(days=7)
+    lines = [
+        f"PLAN: {program.get('title')} | {program.get('start_date')} → {program.get('end_date')} | "
+        f"bugün {today.isoformat()} ({WEEKDAY_NAMES[today.weekday()]})",
+        "id | tarih (gün) | tip | km | pace sn/km | durum | başlık",
+    ]
+    for w in program.get("workouts", []):
+        try:
+            d = datetime.date.fromisoformat(w["scheduled_date"])
+        except (KeyError, ValueError):
+            continue
+        if d < since:
+            continue
+        lines.append(
+            f"{w.get('id')} | {d.isoformat()} ({WEEKDAY_NAMES[d.weekday()]}) | {w.get('workout_type')} | "
+            f"{w.get('planned_distance')} | {w.get('target_pace_seconds') or '-'} | {w.get('status')} | {w.get('title')}"
+        )
+    lines.append(
+        "KURALLAR: completed antrenmanlar ve geçmiş günler değiştirilemez; bir güne tek antrenman; "
+        "missed bir antrenman ileri bir güne taşınabilir."
+    )
+    return "\n".join(lines)
+
+
+class PlanChange(BaseModel):
+    action: Literal["move", "update", "remove", "add"] = Field(
+        ..., description="move: başka güne taşı; update: alanları değiştir; remove: kaldır; add: yeni antrenman"
+    )
+    workout_id: Optional[str] = Field(default=None, description="move/update/remove için get_active_plan'daki id")
+    date: Optional[str] = Field(default=None, description="move/add için YYYY-MM-DD")
+    workout_type: Optional[Literal["easy", "tempo", "interval", "long"]] = None
+    distance_km: Optional[float] = None
+    target_pace_seconds: Optional[int] = Field(default=None, description="sn/km")
+    title: Optional[str] = Field(default=None, description="Konuşmanın dilinde başlık")
+    description: Optional[str] = Field(default=None, description="interval/tempo detayı, konuşmanın dilinde")
+
+
+class ApplyChangesInput(BaseModel):
+    changes: List[PlanChange] = Field(..., min_length=1, max_length=60)
+
+
+@tool(args_schema=ApplyChangesInput)
+async def apply_plan_changes(changes: List[PlanChange], config: RunnableConfig) -> str:
+    """
+    Onaylanan değişiklikleri kullanıcının aktif planına uygular (hepsi ya da hiçbiri).
+    YALNIZCA kullanıcı request_change_confirmation ile değişikliği ONAYLADIKTAN sonra çağır.
+    """
+    program = await _active_program(config)
+    if "error" in program:
+        return "HATA: Aktif plan bulunamadı; değişiklik uygulanmadı."
+    payload = {
+        "changes": [
+            {k: v for k, v in (c.model_dump() if hasattr(c, "model_dump") else dict(c)).items() if v is not None}
+            for c in changes
+        ]
+    }
+    res = await call_api("POST", f"/programs/{program['id']}/apply_changes/", config, data=payload)
+    if "error" in res:
+        logger.warning("apply_changes reddedildi: %s", res["error"])
+        return (
+            f"HATA: Değişiklik uygulanmadı ({res['error']}). Hiçbir şey değişmedi; "
+            "sorunu düzeltip tekrar dene ya da kullanıcıya açıkla."
+        )
+    return (
+        f"✅ Plan güncellendi: {res.get('moved_or_updated', 0)} antrenman değişti, "
+        f"{res.get('removed', 0)} kaldırıldı, {res.get('added', 0)} eklendi. Plan bitişi: {res.get('end_date')}. "
+        "Kullanıcıya ne değiştiğini tek kısa paragrafla söyle."
+    )
+
+
+@tool
+def request_change_confirmation(message: str) -> str:
+    """
+    Aktif plandaki bir değişikliği uygulamadan HEMEN ÖNCE çağır (apply_plan_changes'tan önce).
+    Uygulamada onay kartı açar: Evet / başka bir şey iste / vazgeç.
+
+    Args:
+        message: Değişikliğin kısa açıklaması, konuşmanın dilinde
+            (Örn: 'Cumartesi uzun koşunu pazara taşıyorum ve mesafeyi 14 km'ye indiriyorum. Onaylıyor musun?')
+    """
+    return "UI_TRIGGER: CHANGE_CONFIRMATION_MODAL"

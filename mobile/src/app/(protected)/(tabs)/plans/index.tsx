@@ -534,6 +534,14 @@ export default function PlansScreen() {
         return (
           <PlanConfirmationTool onSubmit={onSubmit} message={input?.message} />
         );
+      case "request_change_confirmation":
+        return (
+          <PlanConfirmationTool
+            onSubmit={onSubmit}
+            message={input?.message}
+            variant="change"
+          />
+        );
       default:
         return null;
     }
@@ -628,7 +636,12 @@ export default function PlansScreen() {
           ) : null;
         }
         if (m.sender === "system_info")
-          return m.done ? null : <WorkingRow continued={item.continued} />;
+          return m.done ? null : (
+            <WorkingRow
+              continued={item.continued}
+              change={m.tool === "apply_plan_changes"}
+            />
+          );
         if (m.sender === "notice" && m.notice) {
           return (
             <NoticeRow

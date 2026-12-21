@@ -433,6 +433,14 @@ def format_tool_response(tool_name: str, content_raw) -> str:
             parts.append(f"- Uzun koşu günü: {data['long_run']}")
         return "\n".join(parts)
 
+    if name == "request_change_confirmation":
+        if data.get("confirmed"):
+            return "Kullanıcı plan değişikliğini ONAYLADI. Şimdi apply_plan_changes'ı çağır."
+        feedback = data.get("feedback", "")
+        if feedback:
+            return f"Kullanıcı değişikliği onaylamadı. İsteği: {feedback}"
+        return "Kullanıcı değişiklikten VAZGEÇTİ; planı değiştirme."
+
     if name == "request_plan_confirmation":
         confirmed = data.get("confirmed")
         if confirmed:

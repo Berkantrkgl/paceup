@@ -28,4 +28,6 @@ export interface ChatMessage {
   notice?: NoticeKind;
   /** system_info bitti mi (plan kuruldu ya da akış kesildi) */
   done?: boolean;
+  /** system_info: çalışan araç (plan kurma ya da plan değiştirme) */
+  tool?: string;
 }

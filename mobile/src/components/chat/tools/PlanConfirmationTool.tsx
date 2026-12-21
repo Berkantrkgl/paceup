@@ -21,12 +21,31 @@ interface Props {
     data: { confirmed: boolean; feedback?: string },
     summary: string,
   ) => void;
-  /** Pacer'ın kuracağı planın özeti */
+  /** Pacer'ın kuracağı planın ya da yapacağı değişikliğin özeti */
   message?: string;
+  /** "plan": yeni plan kurma; "change": aktif planda değişiklik */
+  variant?: "plan" | "change";
 }
 
-export const PlanConfirmationTool = ({ onSubmit, message }: Props) => {
+export const PlanConfirmationTool = ({
+  onSubmit,
+  message,
+  variant = "plan",
+}: Props) => {
   const { t } = useTranslation();
+  const change = variant === "change";
+  const k = {
+    title: change ? "questions.changeTitle" : "questions.confirmTitle",
+    yes: change ? "questions.changeYes" : "questions.confirmYes",
+    other: change ? "questions.changeOther" : "questions.confirmChange",
+    no: change ? "questions.changeNo" : "questions.confirmNo",
+    yesSummary: change
+      ? "questions.changeYesSummary"
+      : "questions.confirmYesSummary",
+    noSummary: change
+      ? "questions.changeNoSummary"
+      : "questions.confirmNoSummary",
+  } as const;
   const { colors, isDark, theme } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const md = useMemo(() => markdownStyles(theme), [theme]);
@@ -42,7 +61,7 @@ export const PlanConfirmationTool = ({ onSubmit, message }: Props) => {
   if (changing) {
     return (
       <QuestionCard
-        title={t("questions.confirmChange")}
+        title={t(k.other)}
         footer={
           <>
             <Button
@@ -72,7 +91,7 @@ export const PlanConfirmationTool = ({ onSubmit, message }: Props) => {
             multiline
             autoFocus
             style={styles.input}
-            accessibilityLabel={t("questions.confirmChange")}
+            accessibilityLabel={t(k.other)}
           />
         </StepFade>
       </QuestionCard>
@@ -80,27 +99,23 @@ export const PlanConfirmationTool = ({ onSubmit, message }: Props) => {
   }
 
   return (
-    <QuestionCard title={t("questions.confirmTitle")}>
+    <QuestionCard title={t(k.title)}>
       {/* Pacer bu mesajı Markdown'la yazıyor (kalın, liste): satırlarıyla aynı çizilir */}
       {message ? <Markdown style={md}>{message}</Markdown> : null}
       <View style={styles.actions}>
         <Button
-          label={t("questions.confirmYes")}
+          label={t(k.yes)}
           icon="checkmark"
-          onPress={() =>
-            onSubmit({ confirmed: true }, t("questions.confirmYesSummary"))
-          }
+          onPress={() => onSubmit({ confirmed: true }, t(k.yesSummary))}
         />
         <Button
           kind="secondary"
-          label={t("questions.confirmChange")}
+          label={t(k.other)}
           onPress={() => setChanging(true)}
         />
         {/* Reddetmek ekranın amacı değil: dolu düğme olmaz, sessiz bir metin satırı */}
         <Pressable
-          onPress={() =>
-            onSubmit({ confirmed: false }, t("questions.confirmNoSummary"))
-          }
+          onPress={() => onSubmit({ confirmed: false }, t(k.noSummary))}
           accessibilityRole="button"
           style={({ pressed }) => [
             styles.quiet,
@@ -112,7 +127,7 @@ export const PlanConfirmationTool = ({ onSubmit, message }: Props) => {
             color={colors.text.secondary}
             style={styles.quietText}
           >
-            {t("questions.confirmNo")}
+            {t(k.no)}
           </AppText>
         </Pressable>
       </View>

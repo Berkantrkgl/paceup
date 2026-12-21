@@ -102,6 +102,130 @@ class ProgramViewSet(viewsets.ModelViewSet):
 
         return Response(self.get_serializer(copy).data, status=201)
 
+    @action(detail=True, methods=['post'], url_path='apply_changes')
+    def apply_changes(self, request, pk=None):
+        """
+        Pacer'ın aktif planda yaptığı değişiklikler, tek işlemde (hepsi ya da hiçbiri).
+        Gövde: {"changes": [
+          {"action": "move",   "workout_id": "...", "date": "YYYY-MM-DD"},
+          {"action": "update", "workout_id": "...", "workout_type"?, "distance_km"?,
+                               "target_pace_seconds"?, "title"?, "description"?},
+          {"action": "remove", "workout_id": "..."},
+          {"action": "add",    "date": "YYYY-MM-DD", "workout_type", "distance_km",
+                               "target_pace_seconds"?, "title", "description"?}
+        ]}
+        Kurallar: yalnızca kendi aktif planı; tamamlanmış antrenmana dokunulmaz; tarih
+        geçmişte olamaz; bir güne bir antrenman. Mağazadaki uygulama bunu çağırmaz (ek uç).
+        """
+        program = self.get_object()  # yalnızca kullanıcının kendi planları
+        if program.status != Program.Status.ACTIVE:
+            return Response({"error": "Yalnızca aktif plan değiştirilebilir"}, status=400)
+        changes = request.data.get('changes')
+        if not isinstance(changes, list) or not changes:
+            return Response({"error": "changes boş olamaz"}, status=400)
+        if len(changes) > 60:
+            return Response({"error": "Tek seferde en fazla 60 değişiklik"}, status=400)
+
+        # Sunucunun "bugün"ü UTC: restart'taki gibi bir günlük pay
+        earliest = timezone.localdate() - timedelta(days=1)
+        types = {t.value for t in Workout.WorkoutType}
+        workouts = {str(w.id): w for w in program.workouts.all()}
+        removed, added, touched = set(), [], {}
+
+        def parse_date(value):
+            try:
+                d = datetime.datetime.strptime(str(value), "%Y-%m-%d").date()
+            except ValueError:
+                raise ValueError("date YYYY-MM-DD olmalı")
+            if d < earliest:
+                raise ValueError("Tarih geçmişte olamaz")
+            return d
+
+        def apply_fields(w, c):
+            if "workout_type" in c:
+                if c["workout_type"] not in types:
+                    raise ValueError(f"Geçersiz tip: {c['workout_type']}")
+                w.workout_type = c["workout_type"]
+            if "distance_km" in c:
+                km = float(c["distance_km"])
+                if not 0 < km <= 60:
+                    raise ValueError("distance_km 0–60 arası olmalı")
+                w.planned_distance = round(km, 2)
+            if c.get("target_pace_seconds") is not None:
+                pace = int(c["target_pace_seconds"])
+                if not 150 <= pace <= 1200:
+                    raise ValueError("target_pace_seconds 150–1200 arası olmalı")
+                w.target_pace_seconds = pace
+            if c.get("title"):
+                w.title = str(c["title"])[:255]
+            if "description" in c:
+                w.description = str(c.get("description") or "")
+            if w.planned_distance and w.target_pace_seconds:
+                minutes = w.planned_distance * w.target_pace_seconds / 60
+                w.planned_duration = int(-(-minutes // 5) * 5)  # 5'in katına yukarı
+
+        try:
+            for c in changes:
+                if not isinstance(c, dict):
+                    raise ValueError("Her değişiklik bir nesne olmalı")
+                act = c.get("action")
+                if act == "add":
+                    w = Workout(program=program, scheduled_date=parse_date(c.get("date")),
+                                title="", workout_type="easy")
+                    if c.get("workout_type") not in types or c.get("distance_km") is None:
+                        raise ValueError("add için workout_type ve distance_km gerekli")
+                    apply_fields(w, c)
+                    w.title = w.title or str(c.get("workout_type"))
+                    added.append(w)
+                    continue
+                w = workouts.get(str(c.get("workout_id")))
+                if w is None or str(w.id) in removed:
+                    raise ValueError(f"Antrenman bulunamadı: {c.get('workout_id')}")
+                if w.is_completed or w.status == Workout.Status.COMPLETED:
+                    raise ValueError(f"Tamamlanmış antrenman değiştirilemez: {w.title}")
+                if act == "remove":
+                    removed.add(str(w.id))
+                elif act == "move":
+                    w.scheduled_date = parse_date(c.get("date"))
+                    if w.status == Workout.Status.MISSED:
+                        w.status = Workout.Status.SCHEDULED
+                    touched[str(w.id)] = w
+                elif act == "update":
+                    apply_fields(w, c)
+                    touched[str(w.id)] = w
+                else:
+                    raise ValueError(f"Geçersiz action: {act}")
+
+            # Sonuçta bir güne tek antrenman
+            final_dates = [w.scheduled_date for wid, w in workouts.items() if wid not in removed]
+            final_dates += [w.scheduled_date for w in added]
+            if len(final_dates) != len(set(final_dates)):
+                raise ValueError("Bir güne birden fazla antrenman düşüyor")
+        except (ValueError, TypeError) as e:
+            return Response({"error": str(e)}, status=400)
+
+        with transaction.atomic():
+            if removed:
+                Workout.objects.filter(id__in=removed, program=program).delete()
+            for w in touched.values():
+                w.save()
+            for w in added:
+                w.save()
+            remaining = program.workouts.all()
+            program.total_workouts_count = remaining.count()
+            last = remaining.order_by('-scheduled_date').first()
+            if last and last.scheduled_date > program.end_date:
+                program.end_date = last.scheduled_date
+            program.save(update_fields=['total_workouts_count', 'end_date', 'updated_at'])
+
+        return Response({
+            "status": "success",
+            "moved_or_updated": len(touched),
+            "removed": len(removed),
+            "added": len(added),
+            "end_date": program.end_date.isoformat(),
+        })
+
     @action(detail=False, methods=['post'], url_path='create_ai_plan')
     def create_ai_plan(self, request):
         data = request.data

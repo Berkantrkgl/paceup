@@ -110,11 +110,20 @@ export function TypingRow({ continued }: { continued?: boolean }) {
 }
 
 /** Plan üretilirken (~30 sn): zıplayan tavşan ve sırayla değişen bir cümle. */
-export function WorkingRow({ continued }: { continued?: boolean }) {
+export function WorkingRow({
+  continued,
+  change,
+}: {
+  continued?: boolean;
+  /** Aktif plan değiştiriliyor (kurulmuyor) */
+  change?: boolean;
+}) {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const lines = t("plans.working", { returnObjects: true }) as string[];
+  const lines = t(change ? "plans.workingChange" : "plans.working", {
+    returnObjects: true,
+  }) as string[];
   const [i, setI] = useState(0);
 
   useEffect(() => {
