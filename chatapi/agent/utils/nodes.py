@@ -9,7 +9,12 @@ from langgraph.types import StreamWriter
 
 from agent.utils.helper_agents import summarize_messages
 from agent.utils.helper_functions import fetch_user_context_data
-from agent.utils.config import BEDROCK_REGION, HAIKU_45, NOVA_LITE_2
+from agent.utils.config import (
+    BEDROCK_REGION,
+    CHAT_CLIENT_CONFIG,
+    HAIKU_45,
+    NOVA_LITE_2,
+)
 from agent.utils.prompts import (
     AGENT_SYSTEM_PROMPT_TEMPLATE,
     coach_name,
@@ -43,6 +48,7 @@ summarization_llm = ChatBedrockConverse(
     region_name=BEDROCK_REGION,
     temperature=0.5,
     max_tokens=4096,
+    config=CHAT_CLIENT_CONFIG,
 )
 
 
@@ -53,6 +59,7 @@ def initialize_llm() -> ChatBedrockConverse:
             region_name=BEDROCK_REGION,
             temperature=0.7,
             max_tokens=4096,
+            config=CHAT_CLIENT_CONFIG,
         )
     except Exception as e:
         logger.error("LLM init failed: %s", e)
@@ -79,42 +86,17 @@ async def summarizer(state: State):
             "summary": new_summary,
         }
 
-    return {"messages": messages}
+    # Eşik altında değişiklik yok: bütün geçmişi yeniden yazmak her turda checkpoint'e
+    # gereksiz bir kopya bırakıyordu.
+    return {}
 
 
 async def agent(state: State, config, writer: StreamWriter):
     messages = state.get("messages", [])
     current_summary = state.get("summary", "")
 
-    user_prefs = state.get("user_preferences") or {}
-    user_prefs_copy = dict(user_prefs)
-
-    if messages:
-        last_msg = messages[-1]
-        if getattr(last_msg, "type", "") == "tool":
-            try:
-                data = (
-                    json.loads(last_msg.content)
-                    if isinstance(last_msg.content, str)
-                    else last_msg.content
-                )
-                if isinstance(data, dict):
-                    if "days" in data:
-                        user_prefs_copy["selected_days"] = data["days"]
-                    if "long_run" in data:
-                        user_prefs_copy["long_run_day"] = data["long_run"]
-                    if "goal" in data:
-                        user_prefs_copy["goal"] = data["goal"]
-                    if "mode" in data:
-                        user_prefs_copy["program_mode"] = data["mode"]
-                    if "value" in data:
-                        user_prefs_copy["program_value"] = data["value"]
-                    if "start_date" in data:
-                        user_prefs_copy["start_date"] = data["start_date"]
-            except (json.JSONDecodeError, TypeError):
-                pass
-            except Exception as e:
-                logger.warning("Failed to extract prefs from tool msg: %s", e)
+    # Form yanıtlarından gelen tercihler (main.py ham yanıttan yazar)
+    user_prefs_copy = dict(state.get("user_preferences") or {})
 
     user_ctx = await fetch_user_context_data(config)
     app_language = (config.get("configurable") or {}).get("app_language")
@@ -142,7 +124,7 @@ async def agent(state: State, config, writer: StreamWriter):
     logger.debug("Agent loop: %d messages", len(messages_for_llm))
 
     response = await llm_with_tools.ainvoke(messages_for_llm, config)
-    return {"messages": [response], "user_preferences": user_prefs_copy}
+    return {"messages": [response]}
 
 
 def route_tools(state: State) -> Literal["backend_tools", "ui_tools", "END"]:

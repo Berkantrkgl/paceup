@@ -26,6 +26,7 @@ tool_summarizer_llm = ChatBedrockConverse(
     region_name=BEDROCK_REGION,
     temperature=0,
     max_tokens=4096,
+    config=CHAT_CLIENT_CONFIG,
 )
 
 # Plan üretimi için Sonnet — modül load'da bir kez kurulur, her create_workout_plan
@@ -37,6 +38,7 @@ planner_llm = ChatBedrockConverse(
     max_tokens=16000,
     region_name=BEDROCK_REGION,
     disable_streaming=True,
+    config=PLANNER_CLIENT_CONFIG,
 )
 
 # Planner bir antrenmana başlık vermezse

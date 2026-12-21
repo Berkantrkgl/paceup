@@ -1,3 +1,4 @@
+import asyncio
 import datetime
 import json
 import logging
@@ -116,6 +117,26 @@ class AuthTokens:
 
     def __repr__(self) -> str:  # log'lara token sızmasın
         return "AuthTokens(<redacted>)"
+
+
+class RequestCache:
+    """Bir /chat-stream isteği boyunca tekrar çekilmesi gereksiz veriler (kota kontrolünde
+    alınan /users/me). AuthTokens gibi nesne olarak taşınır: checkpoint'e yazılmaz."""
+
+    __slots__ = ("me",)
+
+    def __init__(self, me: Optional[dict] = None):
+        self.me = me
+
+    def __repr__(self) -> str:
+        return "RequestCache(<redacted>)"
+
+
+async def get_me(config: RunnableConfig) -> dict:
+    cache = (config.get("configurable") or {}).get("request_cache")
+    if isinstance(cache, RequestCache) and cache.me and "error" not in cache.me:
+        return cache.me
+    return await call_api("GET", "/users/me/", config)
 
 
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000/api").rstrip("/")
@@ -288,12 +309,14 @@ async def record_token_usage(config: RunnableConfig, tokens_used: int) -> None:
 
 
 async def fetch_user_context_data(config: RunnableConfig) -> dict:
-    user_data = await call_api("GET", "/users/me/", config)
+    # Üç Django çağrısı aynı anda (eskiden sırayla, her ajan adımında)
+    user_data, stats_data, program_data = await asyncio.gather(
+        get_me(config),
+        call_api("GET", "/stats/summary/", config),
+        call_api("GET", "/stats/program/", config),
+    )
     if "error" in user_data:
         return {"error": "Could not fetch user data", "details": user_data}
-
-    stats_data = await call_api("GET", "/stats/summary/", config)
-    program_data = await call_api("GET", "/stats/program/", config)
 
     now = datetime.datetime.now()
     remaining_reschedules = user_data.get("remaining_reschedules", 0)
@@ -344,12 +367,12 @@ async def fetch_user_context_data(config: RunnableConfig) -> dict:
 async def fetch_user_info_for_program_creation(config: RunnableConfig) -> dict:
     logger.info("Fetching user data for program creation")
 
-    user_res = await call_api("GET", "/users/me/", config)
+    user_res, stats_res = await asyncio.gather(
+        get_me(config), call_api("GET", "/stats/summary/", config)
+    )
     if "error" in user_res:
         logger.error("User fetch failed: %s", user_res)
         return {"error": "User data fetch failed"}
-
-    stats_res = await call_api("GET", "/stats/summary/", config)
 
     profile = {
         "name": user_res.get("first_name") or user_res.get("email", "Runner"),
@@ -414,10 +437,15 @@ def format_tool_response(tool_name: str, content_raw) -> str:
         parts = ["Kullanıcı program bilgilerini belirledi:"]
         if data.get("goal"):
             parts.append(f"- Hedef: {data['goal']}")
-        if data.get("mode"):
-            parts.append(f"- Mod: {data['mode']}")
-        if data.get("value"):
-            parts.append(f"- Süre: {data['value']} hafta")
+        mode, value = data.get("mode"), data.get("value")
+        if mode == "ai_decide":
+            parts.append("- Süre: kullanıcı süreyi koçun belirlemesini istedi")
+        elif mode == "race_date" and value:
+            parts.append(
+                f"- Bitiş (yarış) tarihi: {value} — hafta sayısını başlangıçtan bu tarihe göre hesapla"
+            )
+        elif value:
+            parts.append(f"- Süre: {value} hafta")
         if data.get("start_date"):
             parts.append(f"- Başlangıç: {data['start_date']}")
         return "\n".join(parts)
@@ -440,3 +468,19 @@ def format_tool_response(tool_name: str, content_raw) -> str:
         return "Kullanıcı programın oluşturulmasını REDDETTİ."
 
     return json.dumps(data, ensure_ascii=False)
+
+
+def preferences_from_tool(data) -> dict:
+    """Form yanıtının ham hâlinden plan tercihleri (format_tool_response'tan ÖNCE okunur;
+    biçimlenmiş metinden geri çıkarılamıyordu ve "süreyi koç belirlesin" notu hiç çalışmıyordu)."""
+    if not isinstance(data, dict):
+        return {}
+    keys = {
+        "days": "selected_days",
+        "long_run": "long_run_day",
+        "goal": "goal",
+        "mode": "program_mode",
+        "value": "program_value",
+        "start_date": "start_date",
+    }
+    return {dst: data[src] for src, dst in keys.items() if src in data}

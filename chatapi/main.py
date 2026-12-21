@@ -19,6 +19,8 @@ from agent.agent import build_workflow
 from agent.utils.prompts import normalize_language
 from agent.utils.helper_functions import (
     AuthTokens,
+    RequestCache,
+    preferences_from_tool,
     call_api,
     close_checkpointer,
     close_http_client,
@@ -147,6 +149,9 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        # Bekleyen kullanım kayıtları HTTP istemcisi kapanmadan bitsin
+        if _background_tasks:
+            await asyncio.gather(*_background_tasks, return_exceptions=True)
         await close_checkpointer()
         await close_http_client()
 
@@ -258,6 +263,8 @@ async def stream_chat(
             # Nesne olarak: string olsaydı checkpoint metadata'sına yazılırdı.
             "auth": AuthTokens(user["token"], inp.refresh_token),
             "app_language": normalize_language(inp.language),
+            # Kota kontrolünde alınan /users/me ajan adımlarında tekrar çekilmez
+            "request_cache": RequestCache(),
         }
     }
     graph = get_graph()
@@ -286,6 +293,7 @@ async def stream_chat(
         raise HTTPException(status_code=503, detail="User service unavailable")
     if not me.get("can_use_chat", False):
         raise HTTPException(status_code=402, detail="Free AI quota exhausted")
+    config["configurable"]["request_cache"].me = me
 
     async def event_generator():
         tokens_used = 0
@@ -300,22 +308,57 @@ async def stream_chat(
                 content_raw = last_msg["content"]
                 tool_name = last_msg.get("tool_name", "")
                 content_str = format_tool_response(tool_name, content_raw)
-
-                state = await graph.aget_state(config)
-                tid = last_msg.get("tool_call_id")
-
-                msgs = state.values.get("messages", [])
-                already_handled = any(
-                    isinstance(m, ToolMessage) and m.tool_call_id == tid
-                    for m in msgs
-                )
-                if not already_handled:
-                    msg = ToolMessage(content=content_str, tool_call_id=tid)
-                    await graph.aupdate_state(
-                        config,
-                        {"messages": [msg]},
-                        as_node="ui_tools",
+                try:
+                    raw = (
+                        json.loads(content_raw)
+                        if isinstance(content_raw, str)
+                        else content_raw
                     )
+                except (json.JSONDecodeError, TypeError):
+                    raw = None
+
+                # Sahiplik kontrolünde okunan durum: ikinci kez yüklemeye gerek yok
+                msgs = snapshot.values.get("messages", [])
+                tid = last_msg.get("tool_call_id")
+                answered_ids = {
+                    m.tool_call_id for m in msgs if isinstance(m, ToolMessage)
+                }
+                if tid not in answered_ids:
+                    updates: dict = {
+                        "messages": [ToolMessage(content=content_str, tool_call_id=tid)]
+                    }
+                    # Model aynı mesajda birden fazla araç çağırdıysa yalnızca biri
+                    # yanıtlanır; diğerleri cevapsız kalınca Bedrock her sonraki adımı
+                    # reddediyordu. Kalanları "atlandı" olarak kapat.
+                    others = [
+                        tc.get("id")
+                        for m in msgs
+                        for tc in (getattr(m, "tool_calls", None) or [])
+                        if isinstance(tc, dict)
+                        and tc.get("id")
+                        and tc.get("id") not in answered_ids
+                        and tc.get("id") != tid
+                    ]
+                    if others:
+                        logger.warning(
+                            "Closing %d extra unanswered tool call(s): thread=%s",
+                            len(others),
+                            inp.thread_id,
+                        )
+                        updates["messages"] += [
+                            ToolMessage(
+                                content="Bu adım atlandı; gerekirse tekrar iste.",
+                                tool_call_id=tc_id,
+                            )
+                            for tc_id in others
+                        ]
+                    prefs = preferences_from_tool(raw)
+                    if prefs:
+                        updates["user_preferences"] = {
+                            **(snapshot.values.get("user_preferences") or {}),
+                            **prefs,
+                        }
+                    await graph.aupdate_state(config, updates, as_node="ui_tools")
                 inputs = None
             else:
                 logger.info("User message received: thread=%s", inp.thread_id)
@@ -326,8 +369,7 @@ async def stream_chat(
                 # bekler — aksi halde ValidationException. Cevapsız tool
                 # çağrılarına "iptal edildi" ToolMessage'ı ekleyip history'yi
                 # tutarlı hale getiriyoruz.
-                state = await graph.aget_state(config)
-                state_msgs = state.values.get("messages", [])
+                state_msgs = snapshot.values.get("messages", [])
                 answered_ids = {
                     m.tool_call_id
                     for m in state_msgs
