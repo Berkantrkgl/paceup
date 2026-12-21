@@ -51,6 +51,7 @@ export function WeekStrip({
       {days.map((d) => {
         const selected = d.key === selectedKey;
         const isToday = d.key === todayKey;
+        // Seçili gün mürekkep hap (sahip turuncuyu burada istemedi)
         const ink = selected ? colors.background : colors.text.primary;
         const dim = selected ? colors.background : colors.text.secondary;
         const type = d.workout?.workout_type ?? "rest";

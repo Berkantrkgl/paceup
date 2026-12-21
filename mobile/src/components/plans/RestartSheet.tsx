@@ -68,14 +68,14 @@ export function RestartSheet({
   }, [visible, options]);
 
   // Planın şekli yeni tarihlerle: henüz hiçbiri koşulmadı, hepsi boş çubuk
-  const shape = useMemo(() => {
-    const all = planWeeks(program, program.workouts ?? [], "0000-00-00").map(
-      (w) => ({ ...w, doneKm: 0 }),
-    );
-    let end = all.length;
-    while (end > 1 && all[end - 1].plannedKm === 0) end--;
-    return all.slice(0, end);
-  }, [program]);
+  const shape = useMemo(
+    () =>
+      planWeeks(program, program.workouts ?? [], "0000-00-00").map((w) => ({
+        ...w,
+        doneKm: 0,
+      })),
+    [program],
+  );
 
   const fmt = (key: string, opts: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(intlLocale(), opts).format(fromDateKey(key));

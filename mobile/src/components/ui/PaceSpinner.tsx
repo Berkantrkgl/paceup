@@ -27,10 +27,12 @@ import {
  * ActivityIndicator'ın yerine birebir geçer: size "small" | "large" | sayı, color.
  *
  * - small (20 pt): buton içi, satır içi. Küçük boy kesimi, gölge yok.
- * - large (44 pt): ekran ortası yükleyiciler.
+ * - large (44 pt): kart / bölüm içi yükleyiciler.
+ * - screen (120 pt): açılış ve ekran yüklemesi; app.config.js'teki splash genişliğiyle aynı,
+ *   böylece açılış ekranından sonraki yüklemelerde tavşan aynı boyda kalır.
  * - Hareketi azalt açıkken zıplamaz, yalnızca yavaşça soluklaşıp parlar.
  */
-const SIZES = { small: 20, large: 44 } as const;
+const SIZES = { small: 20, large: 44, screen: 120 } as const;
 const SMALL_CUT_MAX = 24; // bu boyun altında küçük boy kesimi
 const HOP_MS = 300; // yukarı + aşağı = bir sıçrama ~0.6 sn
 const SQUASH_MS = 90;

@@ -61,7 +61,7 @@ import {
 import { PlansTour } from "@/components/tour/PlansTour";
 import { AppText } from "@/components/ui/AppText";
 import { Chip } from "@/components/ui/Chip";
-import { PaceSpinner } from "@/components/ui/PaceSpinner";
+import { ScreenLoader } from "@/components/ui/ScreenLoader";
 import { API_URL } from "@/constants/Config";
 import { intlLocale } from "@/i18n";
 import { QUOTA_WARNING_TOKENS } from "@/lib/allowance";
@@ -785,9 +785,7 @@ export default function PlansScreen() {
     <View style={styles.screen}>
       <Animated.View style={[styles.screen, keyboardPad]}>
         {!chat.loaded || load === "loading" ? (
-          <View style={[styles.loading, { paddingTop: insets.top }]}>
-            <PaceSpinner size="large" color={colors.text.secondary} />
-          </View>
+          <ScreenLoader />
         ) : (
           <Animated.FlatList
             ref={listRef}
@@ -912,7 +910,6 @@ export default function PlansScreen() {
 const makeStyles = (t: Theme) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: t.colors.background },
-    loading: { flex: 1, alignItems: "center", justifyContent: "center" },
     content: {
       flexGrow: 1,
       // Ters listede flex-end görünen üst demek: kısa sohbet başlıktan başlar

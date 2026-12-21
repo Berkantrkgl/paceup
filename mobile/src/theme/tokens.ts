@@ -304,6 +304,8 @@ export const layout = {
   dayMark: 26,
   /** Gün kutusunun köşesindeki ✓ / ✕ rozeti */
   dayBadge: 16,
+  /** Ana Sayfa'daki gün kartında başlığın yanındaki tip simgesi diski */
+  typeDisc: 44,
   /** Haftalık km grafiğinde en uzun çubuk */
   volumeBar: 80,
   /** Satır içi yuvarlak kontrol (ay oku, sheet kapatma) — dokunma alanı hitSlop ile 44'e tamamlanır */
@@ -329,6 +331,8 @@ export const opacity = {
   tag: 0.18,
   /** Kart üstündeki renk yıkaması (gradyanın başı) */
   wash: 0.2,
+  /** Takvimde koşulmuş günün koyu yıkaması */
+  done: 0.4,
   /** Tamamlanan günün soluklaşan kenarı */
   muted: 0.6,
 } as const;

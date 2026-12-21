@@ -50,13 +50,10 @@ export function PlanCard({ program, todayKey, onOpen, onMore, fresh }: Props) {
   const styles = useThemedStyles(makeStyles);
   const num = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 0 });
 
-  // Sonda koşusu olmayan hafta (bitiş günü pazartesiye taşınca) boş çubuk olmasın
-  const weeks = useMemo(() => {
-    const all = planWeeks(program, program.workouts ?? [], todayKey);
-    let end = all.length;
-    while (end > 1 && all[end - 1].plannedKm === 0) end--;
-    return all.slice(0, end);
-  }, [program, todayKey]);
+  const weeks = useMemo(
+    () => planWeeks(program, program.workouts ?? [], todayKey),
+    [program, todayKey],
+  );
   const active = program.status === "active";
   const currentWeek = active ? planWeekOf(program, todayKey) : null;
   const doneKm = weeks.reduce((sum, w) => sum + w.doneKm, 0);

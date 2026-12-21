@@ -1,11 +1,14 @@
 import { useTheme } from "@/theme/ThemeContext";
 import { Stack } from "expo-router";
 
+import { workoutSheetOptions } from "@/components/calendar/workoutSheetOptions";
 import { TabSafeArea } from "@/components/ui/TabSafeArea";
 import React from "react";
+import { useTranslation } from "react-i18next";
 
 const HomeLayout = () => {
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
+  const { t } = useTranslation();
   return (
     <TabSafeArea>
       <Stack
@@ -30,9 +33,15 @@ const HomeLayout = () => {
         <Stack.Screen
           name="progress"
           options={{
-            title: "İstatistikler",
-            headerBackTitle: "Geri",
+            title: t("stats.title"),
+            headerBackTitle: t("questions.back"),
           }}
+        />
+
+        {/* Antrenman detayı Ana Sayfa'nın üstünde sheet olarak açılır (Takvim'e geçmez) */}
+        <Stack.Screen
+          name="workout-detail"
+          options={workoutSheetOptions(theme)}
         />
       </Stack>
     </TabSafeArea>

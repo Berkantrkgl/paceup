@@ -7,9 +7,9 @@ import { useTheme } from "@/theme/ThemeContext";
 import { HARE_PATH, HARE_PATH_SMALL, HARE_VIEWBOX } from "./hareMark";
 
 /**
- * Pacer'ın işareti: logodaki tavşan, beyaz disk üstünde koyu.
- * (Atletizmde tempoyu tutan koşucuya "tavşan" denir.)
- * Turuncu değil: turuncu yalnızca aksiyonlar için.
+ * Pacer'ın işareti: logodaki tavşan, uygulama ikonu gibi turuncu disk üstünde beyaz
+ * (brand/README.md → onaylı eşleşme "beyaz, turuncu zeminde").
+ * (Atletizmde tempoyu tutan koşucuya "tavşan" denir.) Tavşanın geçtiği her yer markanın turuncusunu taşır.
  */
 export const PACER_AVATAR_SIZE = 28;
 
@@ -26,7 +26,7 @@ export function PacerAvatar({ size = PACER_AVATAR_SIZE }: { size?: number }) {
           width: size,
           height: size,
           borderRadius: size / 2,
-          backgroundColor: colors.text.primary,
+          backgroundColor: colors.accent,
         },
       ]}
     >
@@ -37,7 +37,7 @@ export function PacerAvatar({ size = PACER_AVATAR_SIZE }: { size?: number }) {
       >
         <Path
           d={size <= 40 ? HARE_PATH_SMALL : HARE_PATH}
-          fill={colors.background}
+          fill={colors.text.inverse}
         />
       </Svg>
     </View>

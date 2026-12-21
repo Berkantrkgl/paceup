@@ -35,6 +35,7 @@ import { Button } from "@/components/ui/Button";
 import { PacerAvatar } from "@/components/ui/PacerAvatar";
 import { API_URL } from "@/constants/Config";
 import { intlLocale } from "@/i18n";
+import { planWeekOf } from "@/lib/plan";
 import {
   displayStatus,
   formatPace,
@@ -49,7 +50,7 @@ import type { Theme } from "@/theme/tokens";
 import { useThemedStyles } from "@/theme/useThemedStyles";
 import { AuthContext } from "@/utils/authContext";
 import { registerForPushNotifications } from "@/utils/notifications";
-import { PaceSpinner } from "@/components/ui/PaceSpinner";
+import { ScreenLoader } from "@/components/ui/ScreenLoader";
 
 type Load = "loading" | "ready" | "error";
 
@@ -238,7 +239,7 @@ export default function HomeScreen() {
 
   const openWorkout = (w: Workout) =>
     router.push({
-      pathname: "/(protected)/(tabs)/calendar/workout-detail",
+      pathname: "/(protected)/(tabs)/(home)/workout-detail",
       params: { workoutId: w.id },
     });
 
@@ -308,6 +309,9 @@ export default function HomeScreen() {
       ? t("home.title")
       : t("home.titleNoPlan", { name: firstName });
 
+  // İlk yükleme: uygulama genelindeki standart, ekranın ortasında büyük tavşan
+  if (load === "loading") return <ScreenLoader />;
+
   return (
     <View style={styles.screen}>
       <ScrollView
@@ -350,9 +354,7 @@ export default function HomeScreen() {
           ) : null}
         </View>
 
-        {load === "loading" ? (
-          <PaceSpinner color={colors.text.secondary} style={styles.loader} />
-        ) : load === "error" && !program ? (
+        {load === "error" && !program ? (
           <View style={styles.block}>
             <AppText variant="body" color={colors.text.secondary}>
               {t("home.loadError")}
@@ -417,7 +419,14 @@ export default function HomeScreen() {
                 icon="flag.checkered"
                 label={program!.title}
                 value={t("home.planProgress", {
-                  week: program!.current_week_calculated,
+                  // Hafta telefonda sayılır (pazartesi–pazar, Takvim'le aynı); sunucununki başlangıç gününden ve UTC
+                  week: Math.min(
+                    planWeekOf(program!, todayKey) ??
+                      (todayKey > program!.end_date
+                        ? program!.duration_weeks
+                        : 0),
+                    program!.duration_weeks,
+                  ),
                   weeks: program!.duration_weeks,
                   done: program!.completed_workouts_count,
                   total: program!.total_workouts_count,
@@ -597,7 +606,6 @@ const makeStyles = (t: Theme) =>
       backgroundColor: t.colors.background,
     },
     bold: { fontWeight: "700" },
-    loader: { marginTop: t.space.xxxl },
     block: { gap: t.space.md, marginTop: t.space.xl },
     empty: {
       gap: t.space.md,

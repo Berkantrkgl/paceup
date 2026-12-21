@@ -12,7 +12,7 @@ import { PacerLine, UserBubble } from "@/components/chat/ChatRows";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
-import { PaceSpinner } from "@/components/ui/PaceSpinner";
+import { ScreenLoader } from "@/components/ui/ScreenLoader";
 import { intlLocale } from "@/i18n";
 import {
   deleteConversation,
@@ -70,19 +70,16 @@ export default function ConversationScreen() {
       },
     ]);
 
+  if (state === "loading") return <ScreenLoader />;
   if (state !== "ready" || !conv) {
     return (
       <View style={[styles.screen, styles.center]}>
-        {state === "loading" ? (
-          <PaceSpinner size="large" color={colors.text.secondary} />
-        ) : (
-          <View style={styles.errorBlock}>
-            <AppText variant="subhead" color={colors.text.secondary}>
-              {t("plans.chatLoadError")}
-            </AppText>
-            <Chip label={t("common.retry")} onPress={load} />
-          </View>
-        )}
+        <View style={styles.errorBlock}>
+          <AppText variant="subhead" color={colors.text.secondary}>
+            {t("plans.chatLoadError")}
+          </AppText>
+          <Chip label={t("common.retry")} onPress={load} />
+        </View>
       </View>
     );
   }

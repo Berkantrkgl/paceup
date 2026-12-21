@@ -26,6 +26,8 @@ type Props = {
   status: WorkoutStatus | "rest";
   isToday: boolean;
   inPlan: boolean;
+  /** Gün planın başlangıcından önceyse kaç gün kaldığı; değilse 0 */
+  daysToStart: number;
   /** Kaçan gün sunucunun taşıyacağı zincirdeyse "Kaydır" çıkar; değilse Pacer'a telafi sorusu */
   canReschedule: boolean;
   onOpen: () => void;
@@ -40,6 +42,7 @@ export function DayPreview({
   status,
   isToday,
   inPlan,
+  daysToStart,
   canReschedule,
   onOpen,
   onReschedule,
@@ -69,7 +72,13 @@ export function DayPreview({
         />
         <View style={styles.flex}>
           <AppText variant="headline">
-            {inPlan ? t("calendar.restDay") : t("calendar.offPlan")}
+            {inPlan
+              ? t("calendar.restDay")
+              : daysToStart === 1
+                ? t("calendar.startsTomorrow")
+                : daysToStart > 1
+                  ? t("calendar.startsIn", { count: daysToStart })
+                  : t("calendar.offPlan")}
           </AppText>
           <AppText variant="subhead" color={colors.text.secondary}>
             {when}

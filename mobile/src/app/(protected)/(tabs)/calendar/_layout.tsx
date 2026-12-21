@@ -1,6 +1,7 @@
 import { useTheme } from "@/theme/ThemeContext";
 import { Stack } from "expo-router";
 
+import { workoutSheetOptions } from "@/components/calendar/workoutSheetOptions";
 import { TabSafeArea } from "@/components/ui/TabSafeArea";
 import React from "react";
 
@@ -30,15 +31,7 @@ const CalendarLayout = () => {
         />
         <Stack.Screen
           name="workout-detail"
-          options={{
-            headerShown: false,
-            // İçeriği kadar yükselen sheet; uzun içerik ve büyük yazıda tam boya çekilip kayar
-            presentation: "formSheet",
-            sheetAllowedDetents: [0.75, 1],
-            sheetGrabberVisible: true,
-            sheetCornerRadius: theme.radius.xl,
-            contentStyle: { backgroundColor: colors.background },
-          }}
+          options={workoutSheetOptions(theme)}
         />
       </Stack>
     </TabSafeArea>

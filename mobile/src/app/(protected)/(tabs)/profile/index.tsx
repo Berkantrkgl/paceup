@@ -36,6 +36,7 @@ import {
   RowGroup,
   SegmentRow,
   SwitchRow,
+  TextRow,
   ValueRow,
 } from "@/components/ui/List";
 import { useDayNames } from "@/components/ui/WeekdayCells";
@@ -368,17 +369,20 @@ export default function ProfileScreen() {
         <View ref={identityTourRef} collapsable={false}>
           <GroupLabel>{t("profile.identity")}</GroupLabel>
           <RowGroup tone="surface" symbols>
-            <ValueRow
+            {/* Yazılar satırın içinde düzenlenir; sayılar ve tarih seçiciyle */}
+            <TextRow
               symbol="person"
               label={t("profile.firstName")}
-              value={user?.first_name || notSet}
-              onPress={() => setEditing("first_name")}
+              value={user?.first_name ?? ""}
+              placeholder={notSet}
+              onCommit={(v) => patchMe({ first_name: v })}
             />
-            <ValueRow
+            <TextRow
               symbol="person.text.rectangle"
               label={t("profile.lastName")}
-              value={user?.last_name || notSet}
-              onPress={() => setEditing("last_name")}
+              value={user?.last_name ?? ""}
+              placeholder={notSet}
+              onCommit={(v) => patchMe({ last_name: v })}
             />
             <ValueRow
               symbol="figure.stand"

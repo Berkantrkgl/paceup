@@ -11,10 +11,10 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { AppText } from "@/components/ui/AppText";
-import { Button } from "@/components/ui/Button";
+import { PaceSpinner } from "@/components/ui/PaceSpinner";
 import { WORKOUT_SYMBOL } from "@/components/ui/WorkoutTypeMark";
 import { intlLocale } from "@/i18n";
-import type { Workout } from "@/lib/workouts";
+import { formatPace, type Workout } from "@/lib/workouts";
 import { useTheme } from "@/theme/ThemeContext";
 import {
   opacity,
@@ -92,6 +92,11 @@ export function EditWorkoutSheet({ workout, visible, onClose, onSave }: Props) {
     }
   };
 
+  // Tempo, mesafe ve süreden canlı hesaplanır (yalnızca bilgi; sunucu kendi hesaplar)
+  const dNum = parseFloat(distance.replace(",", "."));
+  const mNum = parseInt(duration, 10);
+  const pace = dNum > 0 && mNum > 0 ? formatPace((mNum * 60) / dNum) : null;
+
   return (
     <Modal
       visible={visible}
@@ -100,12 +105,35 @@ export function EditWorkoutSheet({ workout, visible, onClose, onSave }: Props) {
       onRequestClose={onClose}
     >
       <View style={styles.sheet}>
+        {/* iOS formu: Vazgeç | başlık | Kaydet */}
         <View style={styles.bar}>
-          <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button">
-            <AppText variant="body" color={colors.accent}>
-              {t("common.cancel")}
-            </AppText>
+          <Pressable
+            onPress={onClose}
+            hitSlop={12}
+            accessibilityRole="button"
+            style={styles.barSide}
+          >
+            <AppText variant="body">{t("common.cancel")}</AppText>
           </Pressable>
+          <AppText
+            variant="headline"
+            accessibilityRole="header"
+            numberOfLines={1}
+            style={styles.barTitle}
+          >
+            {t("edit.title")}
+          </AppText>
+          <View style={[styles.barSide, styles.barEnd]}>
+            {saving ? (
+              <PaceSpinner size="small" color={colors.text.secondary} />
+            ) : (
+              <Pressable onPress={save} hitSlop={12} accessibilityRole="button">
+                <AppText variant="body" style={styles.bold}>
+                  {t("edit.save")}
+                </AppText>
+              </Pressable>
+            )}
+          </View>
         </View>
 
         <ScrollView
@@ -115,21 +143,20 @@ export function EditWorkoutSheet({ workout, visible, onClose, onSave }: Props) {
           automaticallyAdjustKeyboardInsets
           showsVerticalScrollIndicator={false}
         >
-          <AppText variant="largeTitle" accessibilityRole="header">
-            {t("edit.title")}
-          </AppText>
+          <Section label={t("edit.name")}>
+            <View style={styles.group}>
+              <TextInput
+                value={title}
+                onChangeText={setTitle}
+                style={[styles.row, styles.input]}
+                accessibilityLabel={t("edit.name")}
+                returnKeyType="done"
+              />
+            </View>
+          </Section>
 
-          <Field label={t("edit.name")}>
-            <TextInput
-              value={title}
-              onChangeText={setTitle}
-              style={[styles.input, styles.text]}
-              accessibilityLabel={t("edit.name")}
-              returnKeyType="done"
-            />
-          </Field>
-
-          <Field label={t("edit.type")}>
+          <Section label={t("edit.type")}>
+            {/* Takvimin gün kutularıyla aynı dil: tipin renginde yıkanmış kutu, seçili olan koyu ve mürekkep çerçeveli */}
             <View style={styles.types} accessibilityRole="radiogroup">
               {RUN_TYPES.map((k) => {
                 const on = k === type;
@@ -143,21 +170,34 @@ export function EditWorkoutSheet({ workout, visible, onClose, onSave }: Props) {
                     style={[
                       styles.type,
                       {
-                        backgroundColor: on ? c : withAlpha(c, opacity.tag),
-                        borderColor: c,
+                        backgroundColor: withAlpha(
+                          c,
+                          on ? opacity.done : opacity.tint,
+                        ),
+                        borderColor: on
+                          ? colors.text.primary
+                          : withAlpha(c, opacity.muted),
+                        borderWidth: on ? 2 : 1,
                       },
                     ]}
                   >
-                    <SymbolView
-                      name={WORKOUT_SYMBOL[k]}
-                      size={14}
-                      tintColor={on ? colors.background : c}
-                      weight="bold"
-                    />
+                    <View
+                      style={[
+                        styles.typeDisc,
+                        { backgroundColor: withAlpha(c, opacity.tag) },
+                      ]}
+                    >
+                      <SymbolView
+                        name={WORKOUT_SYMBOL[k]}
+                        size={14}
+                        tintColor={on ? colors.text.primary : c}
+                        weight="bold"
+                      />
+                    </View>
                     <AppText
                       variant="subhead"
-                      color={on ? colors.background : c}
                       style={styles.typeText}
+                      numberOfLines={1}
                     >
                       {t(`workoutType.${k}`)}
                     </AppText>
@@ -165,42 +205,59 @@ export function EditWorkoutSheet({ workout, visible, onClose, onSave }: Props) {
                 );
               })}
             </View>
-          </Field>
+          </Section>
 
-          <View style={styles.row}>
-            <Field label={t("complete.distance")}>
-              <TextInput
-                value={distance}
-                onChangeText={setDistance}
-                keyboardType="decimal-pad"
-                style={styles.input}
-                accessibilityLabel={t("complete.distance")}
-                selectTextOnFocus
-              />
-            </Field>
-            <Field label={t("complete.duration")}>
-              <TextInput
-                value={duration}
-                onChangeText={setDuration}
-                keyboardType="number-pad"
-                style={styles.input}
-                accessibilityLabel={t("complete.duration")}
-                selectTextOnFocus
-              />
-            </Field>
-          </View>
+          <Section label={t("edit.target")}>
+            <View style={styles.group}>
+              <ValueRow label={t("home.distance")} unit={t("common.km")}>
+                <TextInput
+                  value={distance}
+                  onChangeText={setDistance}
+                  keyboardType="decimal-pad"
+                  style={styles.value}
+                  accessibilityLabel={t("complete.distance")}
+                  selectTextOnFocus
+                />
+              </ValueRow>
+              <ValueRow
+                label={t("home.duration")}
+                unit={t("common.min")}
+                divider
+              >
+                <TextInput
+                  value={duration}
+                  onChangeText={setDuration}
+                  keyboardType="number-pad"
+                  style={styles.value}
+                  accessibilityLabel={t("complete.duration")}
+                  selectTextOnFocus
+                />
+              </ValueRow>
+              <ValueRow label={t("edit.pace")} unit="/km" divider>
+                <AppText
+                  variant="body"
+                  color={colors.text.secondary}
+                  style={styles.paceValue}
+                >
+                  {pace ?? "–"}
+                </AppText>
+              </ValueRow>
+            </View>
+          </Section>
 
-          <Field label={t("edit.note")}>
-            <TextInput
-              value={note}
-              onChangeText={setNote}
-              placeholder={t("edit.notePlaceholder")}
-              placeholderTextColor={colors.text.secondary}
-              multiline
-              style={[styles.input, styles.note]}
-              accessibilityLabel={t("edit.note")}
-            />
-          </Field>
+          <Section label={t("edit.note")}>
+            <View style={styles.group}>
+              <TextInput
+                value={note}
+                onChangeText={setNote}
+                placeholder={t("edit.notePlaceholder")}
+                placeholderTextColor={colors.text.secondary}
+                multiline
+                style={[styles.row, styles.input, styles.note]}
+                accessibilityLabel={t("edit.note")}
+              />
+            </View>
+          </Section>
 
           {error ? (
             <AppText
@@ -210,21 +267,22 @@ export function EditWorkoutSheet({ workout, visible, onClose, onSave }: Props) {
             >
               {error}
             </AppText>
-          ) : null}
-
-          <Button
-            label={t("edit.save")}
-            icon="checkmark"
-            onPress={save}
-            loading={saving}
-          />
+          ) : (
+            <AppText
+              variant="footnote"
+              color={colors.text.secondary}
+              style={styles.hint}
+            >
+              {t("edit.paceHint")}
+            </AppText>
+          )}
         </ScrollView>
       </View>
     </Modal>
   );
 }
 
-function Field({
+function Section({
   label,
   children,
 }: {
@@ -234,11 +292,11 @@ function Field({
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
   return (
-    <View style={styles.field}>
+    <View style={styles.section}>
       <AppText
         variant="footnote"
         color={colors.text.secondary}
-        style={styles.fieldLabel}
+        style={styles.sectionLabel}
       >
         {label}
       </AppText>
@@ -247,44 +305,110 @@ function Field({
   );
 }
 
+/** Gruplu satır: solda ad, sağda değer ve birimi. */
+function ValueRow({
+  label,
+  unit,
+  divider = false,
+  children,
+}: {
+  label: string;
+  unit: string;
+  divider?: boolean;
+  children: React.ReactNode;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.row, styles.valueRow, divider && styles.divider]}>
+      <AppText variant="body">{label}</AppText>
+      <View style={styles.valueWrap}>
+        {children}
+        <AppText variant="body" color={colors.text.secondary}>
+          {unit}
+        </AppText>
+      </View>
+    </View>
+  );
+}
+
 const makeStyles = (t: Theme) =>
   StyleSheet.create({
     sheet: { flex: 1, backgroundColor: t.colors.background },
     bar: {
+      flexDirection: "row",
+      alignItems: "center",
+      minHeight: t.layout.minTouch + t.space.sm,
       paddingHorizontal: t.layout.screenPadding,
-      paddingTop: t.space.lg,
-      alignItems: "flex-start",
+      paddingTop: t.space.sm,
     },
+    barSide: { flex: 1 },
+    barEnd: { alignItems: "flex-end" },
+    barTitle: { flex: 2, textAlign: "center" },
+    bold: { fontWeight: "700" },
     body: {
       padding: t.layout.screenPadding,
       gap: t.space.lg,
       paddingBottom: t.space.xxxl,
     },
-    row: { flexDirection: "row", gap: t.space.md },
-    field: { flex: 1, gap: t.space.sm },
-    fieldLabel: { fontWeight: "600" },
-    input: {
-      ...t.type.title3,
-      color: t.colors.text.primary,
+    section: { gap: t.space.sm },
+    sectionLabel: { fontWeight: "600", paddingHorizontal: t.space.xs },
+    group: {
       backgroundColor: t.colors.surface,
       borderRadius: t.radius.md,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: t.colors.borderStrong,
-      paddingHorizontal: t.space.md,
-      paddingVertical: t.space.md,
-      minHeight: t.layout.minTouch,
+      overflow: "hidden",
     },
-    text: { ...t.type.body },
-    note: { ...t.type.body, minHeight: 88, textAlignVertical: "top" },
-    types: { flexDirection: "row", flexWrap: "wrap", gap: t.space.sm },
-    type: {
+    row: {
+      minHeight: t.layout.minTouch + t.space.xs,
+      paddingHorizontal: t.space.lg,
+    },
+    input: {
+      ...t.type.body,
+      color: t.colors.text.primary,
+      paddingVertical: t.space.md,
+    },
+    note: {
+      minHeight: t.layout.minTouch * 2,
+      textAlignVertical: "top",
+    },
+    valueRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: t.space.xs,
-      paddingHorizontal: t.space.md,
-      minHeight: t.layout.minTouch - t.space.xs,
-      borderRadius: t.radius.pill,
-      borderWidth: 1.5,
+      justifyContent: "space-between",
+      gap: t.space.md,
     },
-    typeText: { fontWeight: "600" },
+    divider: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: t.colors.border,
+    },
+    valueWrap: { flexDirection: "row", alignItems: "center", gap: t.space.xs },
+    value: {
+      ...t.type.body,
+      fontWeight: "600",
+      fontVariant: ["tabular-nums"],
+      color: t.colors.text.primary,
+      textAlign: "right",
+      minWidth: t.layout.minTouch,
+      paddingVertical: t.space.md,
+    },
+    paceValue: { fontVariant: ["tabular-nums"] },
+    hint: { textAlign: "center" },
+    types: { flexDirection: "row", flexWrap: "wrap", gap: t.space.sm },
+    type: {
+      flexBasis: "48%",
+      flexGrow: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: t.space.sm + t.space.xxs,
+      padding: t.space.md,
+      borderRadius: t.radius.md + t.space.xxs,
+    },
+    typeDisc: {
+      width: t.layout.roundControl - t.space.xs - t.space.xxs,
+      height: t.layout.roundControl - t.space.xs - t.space.xxs,
+      borderRadius: t.radius.pill,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    typeText: { fontWeight: "600", flexShrink: 1 },
   });

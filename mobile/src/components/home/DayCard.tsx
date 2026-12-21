@@ -1,5 +1,4 @@
 import { SymbolView } from "expo-symbols";
-import { LinearGradient } from "expo-linear-gradient";
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
@@ -9,7 +8,10 @@ import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
 import { PacerAvatar } from "@/components/ui/PacerAvatar";
-import { WorkoutTypeTag } from "@/components/ui/WorkoutTypeMark";
+import {
+  WORKOUT_SYMBOL,
+  WorkoutTypeTag,
+} from "@/components/ui/WorkoutTypeMark";
 import { intlLocale } from "@/i18n";
 import { formatPace, type Workout, type WorkoutStatus } from "@/lib/workouts";
 import { useTheme } from "@/theme/ThemeContext";
@@ -78,7 +80,7 @@ export function DayCard({
     ) : (
       <AppText
         variant="footnote"
-        color={isToday ? colors.text.primary : colors.text.onTint}
+        color={isToday ? colors.text.primary : colors.text.secondary}
         style={styles.when}
       >
         {isToday ? t("home.today") : dateLabel}
@@ -87,12 +89,8 @@ export function DayCard({
 
   return (
     <Animated.View entering={FadeIn.duration(theme.motion.duration.base)}>
-      <LinearGradient
-        // Yüzeyin üstünde aynı rengin saydamına geçer: açık zeminde arada gri oluşmaz
-        colors={[withAlpha(tint, opacity.wash), withAlpha(tint, 0)]}
-        locations={[0, 0.7]}
-        style={styles.card}
-      >
+      {/* Zemin nötr: günün tipi etikette ve başlığın yanındaki simge diskinde söylenir */}
+      <View style={styles.card}>
         {/* Detaya açılan alan yalnızca üst kısım: yanıtlar ve buton VoiceOver'da ayrı kalsın */}
         <Pressable
           onPress={workout ? onOpen : undefined}
@@ -106,9 +104,26 @@ export function DayCard({
             {badge}
           </View>
 
-          <AppText variant="title2">
-            {workout ? workout.title : t("home.restTitle")}
-          </AppText>
+          <View style={styles.titleRow}>
+            <View
+              style={[
+                styles.typeDisc,
+                { backgroundColor: withAlpha(tint, opacity.tag) },
+              ]}
+              importantForAccessibility="no-hide-descendants"
+              accessibilityElementsHidden
+            >
+              <SymbolView
+                name={WORKOUT_SYMBOL[type]}
+                size={22}
+                tintColor={tint}
+                weight="semibold"
+              />
+            </View>
+            <AppText variant="title2" style={styles.title}>
+              {workout ? workout.title : t("home.restTitle")}
+            </AppText>
+          </View>
 
           {workout ? (
             <View style={styles.nums}>
@@ -127,7 +142,7 @@ export function DayCard({
           ) : null}
 
           {done && result ? (
-            <AppText variant="subhead" color={colors.text.onTint}>
+            <AppText variant="subhead" color={colors.text.secondary}>
               {t("home.felt", { feeling: t(`feeling.${result.feeling}`) })}
               {result.user_notes ? ` · ${result.user_notes}` : ""}
             </AppText>
@@ -158,7 +173,7 @@ export function DayCard({
             onPress={onComplete}
           />
         ) : null}
-      </LinearGradient>
+      </View>
     </Animated.View>
   );
 }
@@ -185,14 +200,14 @@ function Stat({
         {unit ? (
           <AppText
             variant="subhead"
-            color={colors.text.onTint}
+            color={colors.text.secondary}
             style={styles.statUnit}
           >
             {` ${unit}`}
           </AppText>
         ) : null}
       </AppText>
-      <AppText variant="footnote" color={colors.text.onTint}>
+      <AppText variant="footnote" color={colors.text.secondary}>
         {label}
       </AppText>
     </View>
@@ -239,6 +254,15 @@ const makeStyles = (t: Theme) =>
       marginBottom: t.space.xs,
     },
     when: { fontWeight: "600" },
+    titleRow: { flexDirection: "row", alignItems: "center", gap: t.space.md },
+    typeDisc: {
+      width: t.layout.typeDisc,
+      height: t.layout.typeDisc,
+      borderRadius: t.radius.pill,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    title: { flex: 1 },
     nums: {
       flexDirection: "row",
       flexWrap: "wrap",

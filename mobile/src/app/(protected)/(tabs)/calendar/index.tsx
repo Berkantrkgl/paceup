@@ -1,5 +1,6 @@
-// Takvim — yarışa kadar planın şekli: haftalık km çubukları takvimi sürer, altında ayın
-// renkli gün kutuları ve seçili günün önizlemesi. Kaçırılanlar başlıktaki rozetten kaydırılır.
+// Takvim — yarışa kadar planın şekli: haftalık km çubukları ve altında planın tamamı tek takvimde
+// (pazartesi–pazar haftalar); seçili günün önizlemesi kendi haftasının altında açılır.
+// Kaçırılanlar başlıktaki rozetten kaydırılır.
 // Yön sözleşmesi .impeccable/surfaces/ altında.
 
 import {
@@ -28,7 +29,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 
 import { DayPreview } from "@/components/calendar/DayPreview";
-import { MonthGrid } from "@/components/calendar/MonthGrid";
+import { PlanCalendar } from "@/components/calendar/PlanCalendar";
 import {
   RescheduleSheet,
   type RescheduleResult,
@@ -37,12 +38,11 @@ import { VolumeChart } from "@/components/calendar/VolumeChart";
 import { CalendarTour } from "@/components/tour/CalendarTour";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
-import { PaceSpinner } from "@/components/ui/PaceSpinner";
+import { ScreenLoader } from "@/components/ui/ScreenLoader";
 import { PacerAvatar } from "@/components/ui/PacerAvatar";
 import { API_URL } from "@/constants/Config";
 import { intlLocale } from "@/i18n";
 import {
-  addDays,
   daysBetween,
   isRun,
   planWeekOf,
@@ -87,21 +87,36 @@ export default function CalendarScreen() {
   const scrollRef = useRef<ScrollView>(null);
   const scrollY = useRef(0);
   const viewportH = useRef(0);
-  const previewBox = useRef({ y: 0, h: 0 });
+  // Seçili haftanın satırı (kaydırma içeriğinde) ve alttaki sabit önizleme kartının boyu
+  const rowBox = useRef({ y: 0, h: 0 });
+  const [previewH, setPreviewH] = useState(0);
+  const previewHRef = useRef(0);
+  // Takvimin kaydırma içeriğindeki yeri; önizlemenin yeri takvime göre gelir
+  const calendarY = useRef(0);
   const revealPending = useRef(false);
 
   const todayKey = toDateKey(new Date());
   const [selectedKey, setSelectedKey] = useState(todayKey);
-  const [cursor, setCursor] = useState(() => {
-    const d = new Date();
-    return { year: d.getFullYear(), month: d.getMonth() };
-  });
 
-  const showDay = useCallback((key: string) => {
-    const d = fromDateKey(key);
-    setSelectedKey(key);
-    setCursor({ year: d.getFullYear(), month: d.getMonth() });
-  }, []);
+  // Bayrak bir süre açık kalır: önizleme yerine oturunca (onLayout) görünür alana kaydırılır
+  const revealTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const revealWindow = theme.motion.duration.slow * 2;
+  const requestReveal = useCallback(() => {
+    revealPending.current = true;
+    if (revealTimer.current) clearTimeout(revealTimer.current);
+    revealTimer.current = setTimeout(() => {
+      revealPending.current = false;
+    }, revealWindow);
+  }, [revealWindow]);
+
+  // Bir günü seçer ve önizlemesini görünür alana getirir
+  const showDay = useCallback(
+    (key: string) => {
+      requestReveal();
+      setSelectedKey(key);
+    },
+    [requestReveal],
+  );
 
   // paceup:///calendar?day=YYYY-MM-DD — bildirim ya da bağlantı bir günü açabilir
   // ?reschedule=<zaman> — detaydaki "Kaydır" buraya döner ve erteleme sheet'ini açtırır
@@ -191,22 +206,26 @@ export default function CalendarScreen() {
   );
   const missedIds = useMemo(() => new Set(missed.map((w) => w.id)), [missed]);
 
-  // Seçili hafta: seçili günün plan haftası; gün plan dışındaysa bu hafta (ya da ilk/son hafta)
+  // Seçili hafta: seçili günün plan haftası; gün plan dışındaysa bu hafta (ya da ilk/son hafta).
+  // Sondaki koşusuz haftalar çizilmediği için oraya düşen gün son haftaya bağlanır.
   const selectedWeek = useMemo(() => {
     if (!program || !weeks.length) return 0;
-    const w = planWeekOf(program, selectedKey);
-    if (w) return w;
-    if (currentWeek) return currentWeek;
-    return selectedKey < program.start_date ? 1 : weeks.length;
+    const w =
+      planWeekOf(program, selectedKey) ??
+      currentWeek ??
+      (selectedKey < program.start_date ? 1 : weeks.length);
+    return Math.min(w, weeks.length);
   }, [program, weeks.length, selectedKey, currentWeek]);
 
-  const bandKeys = useMemo(() => {
-    const set = new Set<string>();
-    const w = weeks[selectedWeek - 1];
-    if (!w) return set;
-    for (let k = w.startKey; k <= w.endKey; k = addDays(k, 1)) set.add(k);
-    return set;
-  }, [weeks, selectedWeek]);
+  // Ekran açılınca bu haftanın satırı ve önizlemesi görünür alana gelir (sahibin kararı:
+  // geç haftalarda başlık yukarıda kalsa da bu hafta önde olsun)
+  useEffect(() => {
+    if (load !== "ready") return;
+    requestReveal();
+    const id = requestAnimationFrame(revealPreview);
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [load]);
 
   useEffect(() => {
     // onLayout yalnızca boyut/konum değişince gelir; aynı boydaki önizleme için de bak
@@ -224,6 +243,8 @@ export default function CalendarScreen() {
   const selectedWorkout = byDate.get(selectedKey) ?? null;
   const selectedRun = isRun(selectedWorkout) ? selectedWorkout : null;
   const daysLeft = program ? daysBetween(todayKey, program.end_date) : 0;
+  // Planın son koşusu takvimde bayrak taşır (bitiş tarihi koşusuz bir güne düşebilir)
+  const finishKey = weeks.at(-1)?.runs.at(-1)?.scheduled_date ?? null;
 
   // --- Aksiyonlar ---
   const openWorkout = (w: Workout) =>
@@ -235,23 +256,13 @@ export default function CalendarScreen() {
       },
     });
 
-  const revealTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const requestReveal = () => {
-    revealPending.current = true;
-    if (revealTimer.current) clearTimeout(revealTimer.current);
-    revealTimer.current = setTimeout(() => {
-      revealPending.current = false;
-    }, theme.motion.duration.slow * 2);
-  };
-
   const selectDay = (key: string) => {
     // Seçili güne ikinci dokunuş antrenmanı açar
     if (key === selectedKey && selectedRun) {
       openWorkout(selectedRun);
       return;
     }
-    requestReveal();
-    setSelectedKey(key);
+    showDay(key);
   };
 
   const selectWeek = (n: number) => {
@@ -262,29 +273,33 @@ export default function CalendarScreen() {
       todayKey >= w.startKey && todayKey <= w.endKey
         ? todayKey
         : (w.runs[0]?.scheduled_date ?? w.startKey);
-    requestReveal();
     showDay(target);
   };
 
-  // Bayrak bir süre açık kalır: önizleme sonradan uzarsa (kaçan günün çipleri) onLayout yeniden kaydırır
+  // Seçili haftanın satırı görünür alanın dışındaysa oraya kaydırılır. Görünür alanın altı:
+  // sekme çubuğu ve üstündeki sabit önizleme kartı. Bayrak bir süre açık kalır: kart sonradan
+  // uzarsa (kaçan günün çipleri) onLayout yeniden kaydırır.
   const revealPreview = () => {
     if (!revealPending.current) return;
-    const { y, h } = previewBox.current;
+    const { y, h } = rowBox.current;
+    if (!h) return;
+    const top = y - theme.space.lg;
     const bottom = y + h + theme.space.lg;
-    const visibleBottom = scrollY.current + viewportH.current;
-    if (h && bottom > visibleBottom) {
+    const covered = insets.bottom + previewHRef.current + theme.space.sm;
+    const visibleTop = scrollY.current + insets.top;
+    const visibleBottom = scrollY.current + viewportH.current - covered;
+    if (top < visibleTop) {
       scrollRef.current?.scrollTo({
-        y: bottom - viewportH.current,
+        y: Math.max(0, top - insets.top),
+        animated: true,
+      });
+    } else if (bottom > visibleBottom) {
+      scrollRef.current?.scrollTo({
+        y: bottom - viewportH.current + covered,
         animated: true,
       });
     }
   };
-
-  const moveMonth = (delta: 1 | -1) =>
-    setCursor((c) => {
-      const d = new Date(c.year, c.month + delta, 1);
-      return { year: d.getFullYear(), month: d.getMonth() };
-    });
 
   const askMakeUp = (w: Workout) =>
     router.navigate({
@@ -333,6 +348,9 @@ export default function CalendarScreen() {
       ? t("calendar.subtitle", { title: program!.title, count: daysLeft })
       : t("calendar.subtitleLastDay", { title: program!.title });
 
+  // İlk yükleme: uygulama genelindeki standart, ekranın ortasında büyük tavşan
+  if (load === "loading") return <ScreenLoader />;
+
   return (
     <View style={styles.screen}>
       <ScrollView
@@ -345,7 +363,8 @@ export default function CalendarScreen() {
           {
             paddingTop: insets.top + theme.space.sm,
             // Sekme çubuğu içeriğin üstünde (iOS'un kendi çubuğu): son satır altında kalmasın
-            paddingBottom: insets.bottom + theme.space.xl,
+            // Son satır sabit önizleme kartının da altında kalmasın
+            paddingBottom: insets.bottom + previewH + theme.space.xl,
           },
         ]}
         showsVerticalScrollIndicator={false}
@@ -380,9 +399,7 @@ export default function CalendarScreen() {
           ) : null}
         </View>
 
-        {load === "loading" ? (
-          <PaceSpinner color={colors.text.secondary} style={styles.loader} />
-        ) : load === "error" && !program ? (
+        {load === "error" && !program ? (
           <View style={styles.block}>
             <AppText variant="body" color={colors.text.secondary}>
               {t("home.loadError")}
@@ -418,47 +435,61 @@ export default function CalendarScreen() {
               />
             </View>
 
-            <View ref={gridRef} collapsable={false}>
-              <MonthGrid
-                year={cursor.year}
-                month={cursor.month}
+            <View
+              ref={gridRef}
+              collapsable={false}
+              onLayout={(e) => (calendarY.current = e.nativeEvent.layout.y)}
+            >
+              <PlanCalendar
+                weeks={weeks}
                 byDate={byDate}
                 todayKey={todayKey}
                 selectedKey={selectedKey}
-                bandKeys={bandKeys}
-                endKey={program!.end_date}
+                selectedWeek={selectedWeek}
+                finishKey={finishKey}
                 inPlan={inPlan}
                 onSelect={selectDay}
-                onPrev={() => moveMonth(-1)}
-                onNext={() => moveMonth(1)}
-              />
-            </View>
-
-            <View
-              collapsable={false}
-              onLayout={(e) => {
-                const { y, height } = e.nativeEvent.layout;
-                previewBox.current = { y, h: height };
-                revealPreview();
-              }}
-            >
-              <DayPreview
-                dateKey={selectedKey}
-                run={selectedRun}
-                status={
-                  selectedRun ? displayStatus(selectedRun, todayKey) : "rest"
-                }
-                isToday={selectedKey === todayKey}
-                inPlan={inPlan(selectedKey)}
-                canReschedule={!!selectedRun && missedIds.has(selectedRun.id)}
-                onOpen={() => selectedRun && openWorkout(selectedRun)}
-                onReschedule={() => setSheetOpen(true)}
-                onMakeUp={() => selectedRun && askMakeUp(selectedRun)}
+                onSelectedRowLayout={(y, h) => {
+                  rowBox.current = { y: calendarY.current + y, h };
+                  revealPreview();
+                }}
               />
             </View>
           </>
         )}
       </ScrollView>
+
+      {/* Seçili günün önizlemesi sekme çubuğunun üstünde sabit: takvim kesintisiz akar */}
+      {load === "ready" && hasPlan ? (
+        <View
+          style={[
+            styles.previewDock,
+            { bottom: insets.bottom + theme.space.sm },
+          ]}
+          onLayout={(e) => {
+            const h = e.nativeEvent.layout.height;
+            previewHRef.current = h;
+            setPreviewH(h);
+            revealPreview();
+          }}
+        >
+          <DayPreview
+            dateKey={selectedKey}
+            run={selectedRun}
+            status={selectedRun ? displayStatus(selectedRun, todayKey) : "rest"}
+            isToday={selectedKey === todayKey}
+            inPlan={inPlan(selectedKey)}
+            daysToStart={Math.max(
+              0,
+              daysBetween(selectedKey, program!.start_date),
+            )}
+            canReschedule={!!selectedRun && missedIds.has(selectedRun.id)}
+            onOpen={() => selectedRun && openWorkout(selectedRun)}
+            onReschedule={() => setSheetOpen(true)}
+            onMakeUp={() => selectedRun && askMakeUp(selectedRun)}
+          />
+        </View>
+      ) : null}
 
       <RescheduleSheet
         visible={sheetOpen}
@@ -553,6 +584,16 @@ const makeStyles = (t: Theme) =>
       backgroundColor: t.colors.surfaceVariant,
     },
     pillPressed: { backgroundColor: t.colors.borderStrong },
+    // Önizleme kartı içeriğin üstünde durur: kenarı ince bir çizgiyle zeminden ayrılır (gölge yok)
+    previewDock: {
+      position: "absolute",
+      left: t.layout.screenPadding,
+      right: t.layout.screenPadding,
+      borderRadius: t.radius.lg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.colors.borderStrong,
+      overflow: "hidden",
+    },
     statusBackdrop: {
       position: "absolute",
       top: 0,
@@ -560,7 +601,6 @@ const makeStyles = (t: Theme) =>
       right: 0,
       backgroundColor: t.colors.background,
     },
-    loader: { marginTop: t.space.xxxl },
     block: { gap: t.space.md, marginTop: t.space.xl },
     empty: {
       gap: t.space.md,

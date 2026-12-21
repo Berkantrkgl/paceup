@@ -1,7 +1,6 @@
 // Antrenman detayı (sayfa sheet'i): tip, başlık, üç rakam, not; tamamla ("Nasıldı?"),
 // geri al, düzenle, sil. Ana Sayfa'nın gün kartıyla aynı dil. Yön sözleşmesi .impeccable/surfaces/ altında.
 
-import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import React, { useCallback, useContext, useEffect, useState } from "react";
@@ -18,7 +17,7 @@ import {
 } from "@/components/home/CompleteSheet";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
-import { PaceSpinner } from "@/components/ui/PaceSpinner";
+import { ScreenLoader } from "@/components/ui/ScreenLoader";
 import { WorkoutTypeTag } from "@/components/ui/WorkoutTypeMark";
 import { API_URL } from "@/constants/Config";
 import { intlLocale } from "@/i18n";
@@ -30,7 +29,7 @@ import {
   type Workout,
 } from "@/lib/workouts";
 import { useTheme } from "@/theme/ThemeContext";
-import { opacity, withAlpha, type Theme } from "@/theme/tokens";
+import { opacity, type Theme } from "@/theme/tokens";
 import { useThemedStyles } from "@/theme/useThemedStyles";
 import { AuthContext } from "@/utils/authContext";
 
@@ -176,27 +175,32 @@ export default function WorkoutDetail() {
   };
 
   // --- Görünüm ---
+  // Sheet'in dış görünümü her durumda aynı View kalır: iOS form sheet içeriğin kökü
+  // değişince yeni içeriği çizmiyor (yükleme bitince sheet boş kalıyordu)
+  if (load === "loading") {
+    return (
+      <View style={styles.screen}>
+        <ScreenLoader />
+      </View>
+    );
+  }
   if (load !== "ready" || !workout) {
     return (
       <View style={[styles.screen, styles.center]}>
-        {load === "loading" ? (
-          <PaceSpinner size="large" color={colors.accent} />
-        ) : (
-          <View style={styles.errorBlock}>
-            <AppText
-              variant="body"
-              color={colors.text.secondary}
-              style={styles.centerText}
-            >
-              {t("detail.loadError")}
-            </AppText>
-            <Button
-              label={t("common.retry")}
-              kind="secondary"
-              onPress={fetchWorkout}
-            />
-          </View>
-        )}
+        <View style={styles.errorBlock}>
+          <AppText
+            variant="body"
+            color={colors.text.secondary}
+            style={styles.centerText}
+          >
+            {t("detail.loadError")}
+          </AppText>
+          <Button
+            label={t("common.retry")}
+            kind="secondary"
+            onPress={fetchWorkout}
+          />
+        </View>
       </View>
     );
   }
@@ -224,17 +228,9 @@ export default function WorkoutDetail() {
 
   return (
     <View style={styles.screen}>
-      {/* Tip rengi sayfanın üstünü yıkar, aşağıda zemine karışır */}
-      <LinearGradient
-        colors={[
-          withAlpha(colors.workout[type], opacity.wash),
-          withAlpha(colors.workout[type], 0),
-        ]}
-        locations={[0, 0.45]}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
-
+      {/* Form sheet ilk çocuğu ScrollView olan içeriği kendi kaydırmasına bağlıyor ve içerik sheet'in
+          dışına kayıyor (sheet boş görünüyordu). Önde boş bir katman bunu engelliyor; silme. */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="none" />
       <ScrollView
         contentContainerStyle={styles.body}
         showsVerticalScrollIndicator={false}
@@ -258,12 +254,27 @@ export default function WorkoutDetail() {
             />
           </Pressable>
           {!done ? (
+            // Düzenle ikincil bir eylem: kapatma düğmesiyle aynı nötr dil, turuncu yalnızca ana eylemde
             <Pressable
               onPress={() => setEditOpen(true)}
               accessibilityRole="button"
-              hitSlop={12}
+              hitSlop={(theme.layout.minTouch - theme.layout.roundControl) / 2}
+              style={({ pressed }) => [
+                styles.editPill,
+                pressed && styles.closePressed,
+              ]}
             >
-              <AppText variant="body" color={colors.accent}>
+              <SymbolView
+                name="pencil"
+                size={13}
+                tintColor={colors.text.primary}
+                weight="semibold"
+              />
+              <AppText
+                variant="subhead"
+                style={styles.editLabel}
+                maxFontSizeMultiplier={1.3}
+              >
                 {t("detail.edit")}
               </AppText>
             </Pressable>
@@ -290,7 +301,7 @@ export default function WorkoutDetail() {
           <AppText variant="largeTitle" accessibilityRole="header">
             {workout.title}
           </AppText>
-          <AppText variant="subhead" color={colors.text.onTint}>
+          <AppText variant="subhead" color={colors.text.secondary}>
             {(isToday ? `${t("home.today")} · ` : "") +
               dateLabel.charAt(0).toLocaleUpperCase(intlLocale()) +
               dateLabel.slice(1)}
@@ -313,7 +324,7 @@ export default function WorkoutDetail() {
 
         {done && result ? (
           <View style={styles.resultLines}>
-            <AppText variant="subhead" color={colors.text.onTint}>
+            <AppText variant="subhead" color={colors.text.secondary}>
               {t("detail.planned", {
                 km: num.format(workout.planned_distance),
                 min: workout.planned_duration,
@@ -329,7 +340,7 @@ export default function WorkoutDetail() {
         <View style={styles.section}>
           <AppText
             variant="footnote"
-            color={colors.text.onTint}
+            color={colors.text.secondary}
             style={styles.sectionLabel}
           >
             {t("detail.note")}
@@ -455,14 +466,14 @@ function Stat({
         {unit ? (
           <AppText
             variant="subhead"
-            color={colors.text.onTint}
+            color={colors.text.secondary}
             style={styles.statUnit}
           >
             {` ${unit}`}
           </AppText>
         ) : null}
       </AppText>
-      <AppText variant="footnote" color={colors.text.onTint}>
+      <AppText variant="footnote" color={colors.text.secondary}>
         {label}
       </AppText>
     </View>
@@ -510,6 +521,16 @@ const makeStyles = (t: Theme) =>
       justifyContent: "center",
     },
     closePressed: { backgroundColor: t.colors.borderStrong },
+    editPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: t.space.xs + t.space.xxs,
+      minHeight: t.layout.roundControl,
+      paddingHorizontal: t.space.md + t.space.xxs,
+      borderRadius: t.radius.pill,
+      backgroundColor: t.colors.surfaceVariant,
+    },
+    editLabel: { fontWeight: "600" },
     body: {
       padding: t.layout.screenPadding,
       paddingTop: t.space.xl,

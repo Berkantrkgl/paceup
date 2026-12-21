@@ -1,5 +1,5 @@
 // Nötr bilgi hapı (seri, üyelik): Carbon Raised zemin, Ink simge ve kalın Footnote.
-// Turuncu ya da antrenman rengi almaz; aksiyon değil, bilgidir.
+// Zemin ve metin hep nötr; yalnızca serinin alevi markanın turuncusunu taşır.
 
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import React from "react";
@@ -15,9 +15,12 @@ export function Pill({
   label,
   symbol,
   muted = false,
+  symbolColor,
 }: {
   label: string;
   symbol?: SymbolViewProps["name"];
+  /** Simgenin rengi; verilmezse metinle aynı */
+  symbolColor?: string;
   /** İkincil bilgi: metin Ink Muted */
   muted?: boolean;
 }) {
@@ -26,7 +29,9 @@ export function Pill({
   const ink = muted ? colors.text.secondary : colors.text.primary;
   return (
     <View style={styles.pill} accessible accessibilityLabel={label}>
-      {symbol ? <SymbolView name={symbol} size={13} tintColor={ink} /> : null}
+      {symbol ? (
+        <SymbolView name={symbol} size={13} tintColor={symbolColor ?? ink} />
+      ) : null}
       <AppText
         variant="footnote"
         color={ink}
@@ -42,7 +47,14 @@ export function Pill({
 /** Seri hapı: Home'un başlığında ve Profil'de aynı. */
 export function StreakPill({ count }: { count: number }) {
   const { t } = useTranslation();
-  return <Pill symbol="flame.fill" label={t("home.streak", { count })} />;
+  const { colors } = useTheme();
+  return (
+    <Pill
+      symbol="flame.fill"
+      symbolColor={colors.accent}
+      label={t("home.streak", { count })}
+    />
+  );
 }
 
 const makeStyles = (t: Theme) =>

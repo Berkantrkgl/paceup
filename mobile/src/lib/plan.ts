@@ -36,30 +36,44 @@ export function addDays(key: string, n: number): string {
   return toDateKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n));
 }
 
-/** Bir günün plan haftası (1..n); plan dışındaysa null. */
+/** Günün haftasının pazartesisi. */
+export function mondayOf(key: string): string {
+  return addDays(key, -((fromDateKey(key).getDay() + 6) % 7));
+}
+
+/**
+ * Bir günün plan haftası (1..n); plan haftaları takvim haftasıdır (pazartesi–pazar), 1. hafta
+ * planın başladığı günü içeren haftadır. Planın ilk ve son haftasının dışındaysa null.
+ */
 export function planWeekOf(program: Program, key: string): number | null {
-  if (key < program.start_date || key > program.end_date) return null;
-  return Math.floor(daysBetween(program.start_date, key) / 7) + 1;
+  const first = mondayOf(program.start_date);
+  if (key < first || key > addDays(mondayOf(program.end_date), 6)) return null;
+  return Math.floor(daysBetween(first, key) / 7) + 1;
 }
 
 export function isRun(w: Workout | null | undefined): w is Workout {
   return !!w && w.workout_type !== "rest";
 }
 
-/** Planın her haftası: tarih aralığı, planlanan ve yapılan km. */
+/**
+ * Planın her haftası: tarih aralığı, planlanan ve yapılan km. Sonda koşusu olmayan haftalar
+ * (bitiş günü bir sonraki haftaya taşınınca, ya da duration_weeks fazla geldiğinde) düşer;
+ * bu yüzden planWeekOf'un verdiği hafta bu listenin boyunu aşabilir.
+ */
 export function planWeeks(
   program: Program,
   workouts: Workout[],
   todayKey: string,
 ): PlanWeek[] {
+  const first = mondayOf(program.start_date);
   const count = Math.max(
     program.duration_weeks || 0,
-    Math.ceil((daysBetween(program.start_date, program.end_date) + 1) / 7),
+    daysBetween(first, mondayOf(program.end_date)) / 7 + 1,
   );
   const weeks: PlanWeek[] = Array.from({ length: count }, (_, i) => ({
     index: i + 1,
-    startKey: addDays(program.start_date, i * 7),
-    endKey: addDays(program.start_date, i * 7 + 6),
+    startKey: addDays(first, i * 7),
+    endKey: addDays(first, i * 7 + 6),
     plannedKm: 0,
     doneKm: 0,
     runs: [],
@@ -78,24 +92,9 @@ export function planWeeks(
   for (const week of weeks) {
     week.runs.sort((a, b) => a.scheduled_date.localeCompare(b.scheduled_date));
   }
-  return weeks;
-}
-
-/** Ayın pazartesiyle başlayan satırları; ay dışındaki hücreler null. */
-export function monthMatrix(year: number, month: number): (string | null)[][] {
-  const first = new Date(year, month, 1);
-  const lead = (first.getDay() + 6) % 7;
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const cells: (string | null)[] = [
-    ...Array<null>(lead).fill(null),
-    ...Array.from({ length: daysInMonth }, (_, i) =>
-      toDateKey(new Date(year, month, i + 1)),
-    ),
-  ];
-  while (cells.length % 7) cells.push(null);
-  const rows: (string | null)[][] = [];
-  for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
-  return rows;
+  let end = weeks.length;
+  while (end > 1 && weeks[end - 1].runs.length === 0) end--;
+  return weeks.slice(0, end);
 }
 
 /**

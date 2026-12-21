@@ -1,6 +1,6 @@
 import { SymbolView } from "expo-symbols";
-import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import React, { useState } from "react";
+import { PixelRatio, Pressable, StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
 import { AppText } from "@/components/ui/AppText";
@@ -21,8 +21,25 @@ type Props = {
 
 const GAP = space.xs + space.xxs;
 
-/** Uzun planlarda etiketler sıkışmasın: 12 haftadan fazlaysa her dördüncü hafta ve bu hafta yazılır. */
-const LABEL_EVERY_AFTER = 12;
+/** Etiket kutusu: en geniş iki haneli etiket ("W24", caption2 kalın) 1× yazı boyunda. */
+const LABEL_W = 24;
+/** Bitiş bayrağının sütunu (SF Symbol boyu). */
+const FINISH_W = 15;
+/** Etiket yazı boyu sınırı: büyük yazıda etiketler seyrelir, grafik taşmaz. */
+const LABEL_MAX_SCALE = 1.2;
+
+/**
+ * Kaç haftada bir etiket yazılır: sütun aralığı etiketi taşıyana kadar 1, 2, 4… hafta.
+ * Genişlik henüz ölçülmediyse kısa planlarda hepsi, uzunlarda dörtte bir.
+ */
+function labelStep(plotW: number, count: number): number {
+  if (!plotW) return count > 12 ? 4 : 1;
+  const pitch = (plotW - FINISH_W) / count;
+  const need = LABEL_W * Math.min(PixelRatio.getFontScale(), LABEL_MAX_SCALE);
+  let step = 1;
+  while (step * pitch < need && step < count) step *= 2;
+  return step;
+}
 
 /**
  * Planın şekli: her hafta bir çubuk, boyu planlanan km, dolu kısmı yapılan km.
@@ -46,7 +63,18 @@ export function VolumeChart({
 
   const max = Math.max(1, ...weeks.map((w) => w.plannedKm));
   const sel = weeks[selectedWeek - 1];
-  const sparse = weeks.length > LABEL_EVERY_AFTER;
+  const [plotW, setPlotW] = useState(0);
+  const step = labelStep(plotW, weeks.length);
+  // Seçili hafta ve bu hafta her zaman yazılır; yanlarındaki sıradan etiketler üst üste binmesin diye düşer
+  const emphasised = [selectedWeek, currentWeek].filter(
+    (n): n is number => !!n && n <= weeks.length,
+  );
+  const showLabel = (n: number) => {
+    if (n === selectedWeek) return true;
+    const near = (m: number) => m !== n && Math.abs(m - n) < step;
+    if (n === currentWeek) return !near(selectedWeek);
+    return (n - 1) % step === 0 && !emphasised.some(near);
+  };
 
   return (
     <View style={styles.card}>
@@ -70,6 +98,7 @@ export function VolumeChart({
       {/* VoiceOver için tek ayarlanabilir kontrol: dar sütunlar tek tek hedeflenmez, yukarı/aşağı kaydırarak hafta değişir */}
       <View
         style={styles.plot}
+        onLayout={(e) => setPlotW(e.nativeEvent.layout.width)}
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel={`${t("calendar.weeksA11y")}. ${t("calendar.finishA11y", { date: endDate })}`}
@@ -96,12 +125,6 @@ export function VolumeChart({
             (w.plannedKm / max) * theme.layout.volumeBar,
           );
           const done = w.plannedKm ? Math.min(1, w.doneKm / w.plannedKm) : 0;
-          const showLabel =
-            !sparse ||
-            w.index === 1 ||
-            w.index % 4 === 0 ||
-            w.index === currentWeek ||
-            selected;
           return (
             <Pressable
               key={w.index}
@@ -123,14 +146,19 @@ export function VolumeChart({
               <AppText
                 variant="caption2"
                 color={
-                  selected || w.index === currentWeek
-                    ? colors.text.primary
-                    : colors.text.secondary
+                  selected
+                    ? colors.accent
+                    : w.index === currentWeek
+                      ? colors.text.primary
+                      : colors.text.secondary
                 }
-                style={styles.label}
-                maxFontSizeMultiplier={1.2}
+                style={[styles.label, styles.weekLabel]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={LABEL_MAX_SCALE}
               >
-                {showLabel ? t("calendar.weekShort", { n: w.index }) : " "}
+                {showLabel(w.index)
+                  ? t("calendar.weekShort", { n: w.index })
+                  : " "}
               </AppText>
             </Pressable>
           );
@@ -146,7 +174,7 @@ export function VolumeChart({
           <AppText
             variant="caption2"
             style={styles.label}
-            maxFontSizeMultiplier={1.2}
+            maxFontSizeMultiplier={LABEL_MAX_SCALE}
           >
             {" "}
           </AppText>
@@ -187,8 +215,11 @@ const makeStyles = (t: Theme) =>
       justifyContent: "flex-end",
       overflow: "hidden",
     },
-    barSelected: { borderColor: t.colors.text.primary },
+    // Seçili hafta turuncu çerçeve: Takvim'deki seçili günle aynı renk
+    barSelected: { borderColor: t.colors.accent },
     fill: { width: "100%", backgroundColor: t.colors.text.secondary },
     label: { fontWeight: "700", textAlign: "center" },
+    // Dar sütunda kırılmasın: etiket sütunun ortasında, gerekirse iki yana taşar
+    weekLabel: { alignSelf: "center", width: LABEL_W * LABEL_MAX_SCALE },
     finish: { alignItems: "center", gap: t.space.xs },
   });

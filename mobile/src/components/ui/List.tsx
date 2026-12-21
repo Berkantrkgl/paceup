@@ -13,6 +13,7 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
+  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -85,7 +86,7 @@ export function RowGroup({
   );
 }
 
-/** Grubun üstündeki küçük etiket ("Kimlik ve fiziksel"). */
+/** Grubun üstündeki küçük etiket ("Kişisel bilgiler"). */
 export function GroupLabel({ children }: { children: string }) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -189,6 +190,61 @@ export function ValueRow({
         tintColor={colors.text.secondary}
       />
     </Pressable>
+  );
+}
+
+/**
+ * Yazı satırı: değer satırın içinde doğrudan yazılır (ad, soyad), antrenman düzenleme formuyla aynı.
+ * Klavye kapanınca değişmişse kaydedilir; boş bırakılırsa ya da kayıt olmazsa eski değere döner.
+ * Sayılar ve tarihler seçiciyle kalır (ValueRow).
+ */
+export function TextRow({
+  label,
+  value,
+  placeholder,
+  onCommit,
+  symbol,
+}: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  onCommit: (text: string) => Promise<boolean>;
+  symbol?: SymbolName;
+}) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
+  const stacked = useStacked();
+  const [text, setText] = React.useState(value);
+  React.useEffect(() => setText(value), [value]);
+
+  const commit = async () => {
+    const next = text.trim();
+    if (!next || next === value) {
+      setText(value);
+      return;
+    }
+    if (!(await onCommit(next))) setText(value);
+  };
+
+  return (
+    <View style={styles.row}>
+      <RowSymbol name={symbol} />
+      <View style={stacked ? styles.stack : styles.inline}>
+        <AppText variant="body">{label}</AppText>
+        <TextInput
+          value={text}
+          onChangeText={setText}
+          onEndEditing={commit}
+          placeholder={placeholder}
+          placeholderTextColor={colors.text.secondary}
+          returnKeyType="done"
+          autoCorrect={false}
+          autoCapitalize="words"
+          accessibilityLabel={label}
+          style={[styles.textInput, !stacked && styles.textInputInline]}
+        />
+      </View>
+    </View>
   );
 }
 
@@ -608,6 +664,12 @@ const makeStyles = (t: Theme) =>
     chosen: { fontWeight: "600" },
     value: { fontVariant: ["tabular-nums"] },
     valueInline: { flexShrink: 1, textAlign: "right" },
+    textInput: {
+      ...t.type.body,
+      color: t.colors.text.primary,
+      paddingVertical: t.space.xs,
+    },
+    textInputInline: { flex: 1, textAlign: "right" },
     check: { width: t.space.xl, alignItems: "flex-end" },
     sheet: { flex: 1, backgroundColor: t.colors.background },
     sheetBar: {

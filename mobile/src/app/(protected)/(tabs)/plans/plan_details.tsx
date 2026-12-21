@@ -32,7 +32,7 @@ import { RestartSheet } from "@/components/plans/RestartSheet";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
-import { PaceSpinner } from "@/components/ui/PaceSpinner";
+import { ScreenLoader } from "@/components/ui/ScreenLoader";
 import { WORKOUT_SYMBOL } from "@/components/ui/WorkoutTypeMark";
 import { API_URL } from "@/constants/Config";
 import { intlLocale } from "@/i18n";
@@ -134,14 +134,10 @@ export default function PlanDetailsScreen() {
     fetchPlan();
   }, [fetchPlan]);
 
-  // Sonda koşusu olmayan hafta çizilmez (Planlama kartıyla aynı)
-  const weeks = useMemo<PlanWeek[]>(() => {
-    if (!plan) return [];
-    const all = planWeeks(plan, plan.workouts ?? [], todayKey);
-    let end = all.length;
-    while (end > 1 && all[end - 1].plannedKm === 0) end--;
-    return all.slice(0, end);
-  }, [plan, todayKey]);
+  const weeks = useMemo<PlanWeek[]>(
+    () => (plan ? planWeeks(plan, plan.workouts ?? [], todayKey) : []),
+    [plan, todayKey],
+  );
 
   const runs = useMemo(
     () => (plan?.workouts ?? []).filter((w) => isRun(w)),
@@ -211,6 +207,7 @@ export default function PlanDetailsScreen() {
   };
 
   // ─── Durumlar ────────────────────────────────────────────
+  if (load === "loading") return <ScreenLoader />;
   if (load !== "ready" || !plan) {
     return (
       <View style={[styles.screen, styles.center]}>
@@ -222,7 +219,7 @@ export default function PlanDetailsScreen() {
             <Chip label={t("common.retry")} onPress={fetchPlan} />
           </View>
         ) : (
-          <PaceSpinner size="large" color={colors.text.secondary} />
+          <ScreenLoader />
         )}
       </View>
     );
