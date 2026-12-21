@@ -86,7 +86,7 @@ export default function ConversationScreen() {
     );
   }
 
-  const date = new Date(conv.created_at).toLocaleDateString(intlLocale(), {
+  const date = new Date(conv.last_message_at).toLocaleDateString(intlLocale(), {
     day: "numeric",
     month: "long",
     year: "numeric",
