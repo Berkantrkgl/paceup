@@ -245,6 +245,34 @@ class AccountDeletionTests(SecurityTestCase):
         self.assertFalse(User.objects.filter(pk=self.alice.pk).exists())
         self.assertEqual(list(RevenueCatWebhookEvent.objects.values_list("event_id", flat=True)), ["e2"])
 
+    def test_deletes_user_with_a_completed_workout(self):
+        # Cascade antrenmanı sonucundan önce siler; sonucun post_delete sinyali bunu tolere etmeli
+        from apps.activity.models import WorkoutResult
+        workout = make_workout(make_program(self.alice))
+        WorkoutResult.objects.create(user=self.alice, workout=workout, actual_distance=5, actual_duration=30)
+        with mock.patch("apps.users.revenuecat.delete_revenuecat_customer"), \
+             mock.patch("apps.users.langgraph_cleanup.delete_threads"), \
+             mock.patch.object(User, "check_premium_status"):
+            res = self.client.delete("/api/users/destroy_account/")
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(User.objects.filter(pk=self.alice.pk).exists())
+        self.assertFalse(WorkoutResult.objects.filter(user_id=self.alice.pk).exists())
+
+    def test_undoing_a_result_reopens_the_workout(self):
+        # "Geri al": sonuç silinince antrenman yeniden planlı olur, sayaçlar geri düşer
+        from apps.activity.models import WorkoutResult
+        program = make_program(self.alice)
+        workout = make_workout(program)
+        result = WorkoutResult.objects.create(user=self.alice, workout=workout, actual_distance=5, actual_duration=30)
+        workout.refresh_from_db()
+        self.assertTrue(workout.is_completed)
+        result.delete()
+        workout.refresh_from_db(); program.refresh_from_db(); self.alice.refresh_from_db()
+        self.assertFalse(workout.is_completed)
+        self.assertEqual(workout.status, "scheduled")
+        self.assertEqual(program.completed_workouts_count, 0)
+        self.assertEqual(self.alice.total_workouts, 0)
+
 
 class HardeningTests(APITestCase):
     def test_healthz_is_public(self):

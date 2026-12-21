@@ -74,23 +74,30 @@ def handle_workout_completion(sender, instance, created, **kwargs):
 
 @receiver(post_delete, sender=WorkoutResult)
 def handle_workout_deletion(sender, instance, **kwargs):
-    # (Kodun aynısı)
-    user = instance.user
-    
+    # Hesap ya da program silinirken cascade antrenmanı (ve kullanıcıyı) sonuçtan önce silebilir:
+    # ilişkiler nesne üzerinden değil kimlikle aranır, satır yoksa o adım atlanır.
+    # (instance.workout burada Workout.DoesNotExist atıp bütün silmeyi geri alıyordu.)
+    user = User.objects.filter(pk=instance.user_id).first()
+    if user is None:
+        return
+
     if user.total_workouts > 0:
         user.total_workouts = F('total_workouts') - 1
-        
+
     if user.total_distance >= instance.actual_distance:
         user.total_distance = F('total_distance') - instance.actual_distance
-        
+
     if user.total_time >= instance.actual_duration:
         user.total_time = F('total_time') - instance.actual_duration
 
     user.save()
     user.refresh_from_db()
 
-    if instance.workout:
-        workout = instance.workout
+    workout = (
+        Workout.objects.filter(pk=instance.workout_id).select_related('program').first()
+        if instance.workout_id else None
+    )
+    if workout:
         workout.is_completed = False
         workout.status = 'scheduled'
         workout.save()
