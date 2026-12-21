@@ -1,5 +1,5 @@
 // Takvim — yarışa kadar planın şekli: haftalık km çubukları ve altında planın tamamı tek takvimde
-// (pazartesi–pazar haftalar); seçili günün önizlemesi kendi haftasının altında açılır.
+// (pazartesi–pazar haftalar); seçili günün önizlemesi sekme çubuğunun üstünde sabit durur.
 // Kaçırılanlar başlıktaki rozetten kaydırılır.
 // Yön sözleşmesi .impeccable/surfaces/ altında.
 
