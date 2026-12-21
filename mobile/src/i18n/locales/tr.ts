@@ -211,7 +211,9 @@ const tr = {
     delete: "Planı sil",
     loadError: "Plan yüklenemedi.",
     restartTitle: "Ne zaman başlayalım?",
-    restartBody: "Plan {{weekday}} günü başlar; koşu günlerin aynı kalır.",
+    restartToday: "Bugün",
+    restartTomorrow: "Yarın",
+    restartStart: "Başlangıç",
     restartSummary: "{{weeks}} hafta · {{start}} – {{end}}",
     restartReplaces: "Aktif planın “{{title}}” arşive kalkar.",
     firstWeek: "İlk hafta",
@@ -430,7 +432,11 @@ const tr = {
   profile: {
     title: "Profil",
     photo: "Profil fotoğrafı",
-    photoHint: "Yeni bir fotoğraf seçer",
+    photoHint: "Fotoğrafı görüntüle ya da değiştir",
+    photoHintPick: "Yeni bir fotoğraf seçer",
+    photoView: "Fotoğrafı görüntüle",
+    photoChange: "Fotoğrafı değiştir",
+    photoViewerClose: "Kapat",
     photoPermissionTitle: "Fotoğraflara erişim gerekli",
     photoPermissionBody:
       "Profil fotoğrafı seçmek için Ayarlar'dan fotoğraflara erişim izni ver.",

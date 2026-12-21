@@ -25,8 +25,10 @@ import {
   ProfileEditSheet,
   type EditField,
 } from "@/components/profile/ProfileEditSheet";
+import { PhotoViewer } from "@/components/profile/PhotoViewer";
 import { ProfileHeader } from "@/components/profile/ProfileHeader";
 import { ProfileTour } from "@/components/tour/ProfileTour";
+import { ActionMenu, type MenuSpec } from "@/components/ui/ActionMenu";
 import { AppText } from "@/components/ui/AppText";
 import {
   ActionRow,
@@ -81,6 +83,8 @@ export default function ProfileScreen() {
 
   const [editing, setEditing] = useState<EditField | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [photoMenu, setPhotoMenu] = useState<MenuSpec | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
   // "Sistem" seçeneği yok: tercih yoksa cihazdan çözülen dil seçili görünür
   const [language, setLanguage] = useState<Language>(() => {
     const pref = getLanguagePreference();
@@ -148,6 +152,21 @@ export default function ProfileScreen() {
   };
 
   // ─── Fotoğraf ────────────────────────────────────────────
+
+  /** Fotoğraf varsa görüntüle / değiştir sorulur; yoksa galeri doğrudan açılır. */
+  const onPhoto = () => {
+    const uri = user?.profile_image;
+    if (!uri) {
+      pickPhoto();
+      return;
+    }
+    setPhotoMenu({
+      actions: [
+        { label: t("profile.photoView"), onPress: () => setViewing(uri) },
+        { label: t("profile.photoChange"), onPress: pickPhoto },
+      ],
+    });
+  };
 
   const pickPhoto = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -355,7 +374,7 @@ export default function ProfileScreen() {
           streak={user?.current_streak ?? 0}
           premium={premium}
           uploading={uploading}
-          onPickPhoto={pickPhoto}
+          onPickPhoto={onPhoto}
         />
 
         <View ref={premiumTourRef} collapsable={false}>
@@ -587,6 +606,9 @@ export default function ProfileScreen() {
         onCancel={() => setEditing(null)}
         onSave={saveField}
       />
+
+      <ActionMenu menu={photoMenu} onClose={() => setPhotoMenu(null)} />
+      <PhotoViewer uri={viewing} onClose={() => setViewing(null)} />
 
       <ProfileTour
         highlightRefs={{ premium: premiumTourRef, identity: identityTourRef }}

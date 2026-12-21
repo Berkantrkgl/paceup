@@ -211,8 +211,9 @@ const en: Messages = {
     delete: "Delete plan",
     loadError: "Couldn't load the plan.",
     restartTitle: "When shall we start?",
-    restartBody:
-      "The plan starts on a {{weekday}}; your running days stay the same.",
+    restartToday: "Today",
+    restartTomorrow: "Tomorrow",
+    restartStart: "Start",
     restartSummary: "{{weeks}} weeks · {{start}} – {{end}}",
     restartReplaces: "Your active plan “{{title}}” will be archived.",
     firstWeek: "First week",
@@ -434,7 +435,11 @@ const en: Messages = {
   profile: {
     title: "Profile",
     photo: "Profile photo",
-    photoHint: "Picks a new photo",
+    photoHint: "View or change the photo",
+    photoHintPick: "Picks a new photo",
+    photoView: "View photo",
+    photoChange: "Change photo",
+    photoViewerClose: "Close",
     photoPermissionTitle: "Photo access needed",
     photoPermissionBody:
       "To pick a profile photo, allow access to your photos in Settings.",

@@ -43,7 +43,9 @@ export function ProfileHeader({
         disabled={uploading}
         accessibilityRole="button"
         accessibilityLabel={t("profile.photo")}
-        accessibilityHint={t("profile.photoHint")}
+        accessibilityHint={t(
+          imageUri ? "profile.photoHint" : "profile.photoHintPick",
+        )}
         accessibilityState={{ busy: uploading }}
         style={({ pressed }) => pressed && styles.pressed}
       >

@@ -1,5 +1,7 @@
 // "Yeniden başlat": planı seçilen tarihten kopyalar (POST /programs/:id/restart/).
-// Seçenekler planın kendi başlangıç günüdür (ör. her zaman pazartesi): koşu günleri kaymaz.
+// Bugünden itibaren herhangi bir gün seçilir: üstte kısa yollar (Bugün, Yarın, planın kendi
+// başlangıç günü), altında başka bir gün için tek tarih satırı. Hafta günü değişirse koşu
+// günleri de kayar.
 
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -8,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
+import { DateRow, RowGroup } from "@/components/ui/List";
 import { API_URL } from "@/constants/Config";
 import { intlLocale } from "@/i18n";
 import { addDays, daysBetween, planWeeks } from "@/lib/plan";
@@ -21,9 +24,6 @@ import { DayMark } from "@/components/home/WeekStrip";
 
 import { PlanBars } from "./PlanBars";
 
-/** Kaç başlangıç seçeneği gösterilir (art arda haftalar). */
-const OPTIONS = 3;
-
 type Props = {
   visible: boolean;
   program: Program;
@@ -33,13 +33,15 @@ type Props = {
   onDone: (created: Program) => void;
 };
 
-/** Yarından sonraki ilk "aynı gün" ve onu izleyen haftalar. */
-function startOptions(program: Program): string[] {
+/** Kısa yollar: bugün, yarın, sonraki pazartesi ve planın kendi başlangıç gününün bir sonraki tarihi. */
+function shortcuts(program: Program, today: string) {
+  const tomorrow = addDays(today, 1);
   const weekday = fromDateKey(program.start_date).getDay();
-  const tomorrow = addDays(toDateKey(new Date()), 1);
-  const gap = (weekday - fromDateKey(tomorrow).getDay() + 7) % 7;
-  const first = addDays(tomorrow, gap);
-  return Array.from({ length: OPTIONS }, (_, i) => addDays(first, i * 7));
+  const gap = (weekday - fromDateKey(today).getDay() + 7) % 7;
+  const planDay = addDays(today, gap);
+  // Bugün pazartesiyse bir sonraki hafta
+  const nextMonday = addDays(today, (8 - fromDateKey(today).getDay()) % 7 || 7);
+  return { today, tomorrow, nextMonday, planDay };
 }
 
 export function RestartSheet({
@@ -54,18 +56,19 @@ export function RestartSheet({
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
 
-  const options = useMemo(() => startOptions(program), [program]);
-  const [start, setStart] = useState(options[0]);
+  const today = toDateKey(new Date());
+  const quick = useMemo(() => shortcuts(program, today), [program, today]);
+  const [start, setStart] = useState(quick.tomorrow);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Her açılışta temiz: ilk seçenek, eski hata yok
+  // Her açılışta temiz: yarın seçili, eski hata yok
   useEffect(() => {
     if (visible) {
-      setStart(options[0]);
+      setStart(quick.tomorrow);
       setError(null);
     }
-  }, [visible, options]);
+  }, [visible, quick]);
 
   // Planın şekli yeni tarihlerle: henüz hiçbiri koşulmadı, hepsi boş çubuk
   const shape = useMemo(
@@ -87,9 +90,16 @@ export function RestartSheet({
     scheduled_date: addDays(w.scheduled_date, offset),
   }));
 
-  const weekday = fmt(program.start_date, {
-    weekday: "long",
-  }).toLocaleLowerCase(intlLocale());
+  const dayLabel = (key: string) =>
+    fmt(key, { weekday: "short", day: "numeric", month: "short" });
+  // Aynı güne denk gelenler tek çip olur (ör. yarın pazartesiyse); tarih sırasıyla
+  const options = [
+    { key: quick.today, label: t("planDetail.restartToday") },
+    { key: quick.tomorrow, label: t("planDetail.restartTomorrow") },
+    ...[quick.nextMonday, quick.planDay]
+      .sort()
+      .map((key) => ({ key, label: dayLabel(key) })),
+  ].filter((o, i, all) => all.findIndex((x) => x.key === o.key) === i);
   const end = addDays(start, daysBetween(program.start_date, program.end_date));
 
   const go = async () => {
@@ -139,21 +149,28 @@ export function RestartSheet({
             <AppText variant="largeTitle" accessibilityRole="header">
               {t("planDetail.restartTitle")}
             </AppText>
-            <AppText variant="subhead" color={colors.text.secondary}>
-              {t("planDetail.restartBody", { weekday })}
-            </AppText>
           </View>
 
           <View style={styles.chips} accessibilityRole="radiogroup">
-            {options.map((key) => (
+            {options.map((o) => (
               <Chip
-                key={key}
-                label={fmt(key, { day: "numeric", month: "long" })}
-                selected={key === start}
-                onPress={() => setStart(key)}
+                key={o.key}
+                label={o.label}
+                selected={o.key === start}
+                onPress={() => setStart(o.key)}
               />
             ))}
           </View>
+
+          {/* Başka bir gün: iOS'un küçük tarih düğmesi, basınca takvim açılır */}
+          <RowGroup tone="surface">
+            <DateRow
+              label={t("planDetail.restartStart")}
+              value={fromDateKey(start)}
+              onChange={(d) => setStart(toDateKey(d))}
+              minimumDate={fromDateKey(today)}
+            />
+          </RowGroup>
 
           <View style={styles.card}>
             <View style={styles.summary}>
