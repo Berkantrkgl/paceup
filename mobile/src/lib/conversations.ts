@@ -1,6 +1,7 @@
 // Pacer'la önceki sohbetler (sunucudaki kopya, v1.1). Yazan chatapi; uygulama okur ve siler.
 
 import { API_URL } from "@/constants/Config";
+import type { ChatMessage } from "@/types/plans";
 
 export type ConversationSummary = {
   id: string;
@@ -49,4 +50,23 @@ export async function fetchConversation(
 
 export async function deleteConversation(token: string, id: string) {
   await request(`/chat/conversations/${id}/`, token, { method: "DELETE" });
+}
+
+/** Sunucudaki sohbeti uygulamanın sohbet satırlarına çevirir (devam etmek için). */
+export function toChatMessages(c: ConversationDetail): ChatMessage[] {
+  const out: ChatMessage[] = c.messages.map((m) => ({
+    id: `h-${m.id}`,
+    sender: m.role === "coach" ? "ai" : "user",
+    text: m.text,
+    timestamp: new Date(m.created_at),
+  }));
+  if (c.program_id) {
+    out.push({
+      id: `h-plan-${c.program_id}`,
+      sender: "plan",
+      planId: c.program_id,
+      timestamp: new Date(c.last_message_at),
+    });
+  }
+  return out;
 }

@@ -57,6 +57,13 @@ class ChatHistoryTests(APITestCase):
         mine = Conversation.objects.get(user=self.user)
         self.assertEqual(self.client.delete(f"/api/chat/conversations/{mine.id}/").status_code, 204)
 
+    def test_filter_by_thread(self):
+        self.record([{"role": "user", "text": "a"}], thread="t-a")
+        self.record([{"role": "user", "text": "b"}], thread="t-b")
+        res = self.client.get("/api/chat/conversations/?thread_id=t-b")
+        items = res.data["results"] if isinstance(res.data, dict) else res.data
+        self.assertEqual([c["thread_id"] for c in items], ["t-b"])
+
     def test_plan_link(self):
         start = timezone.localdate()
         plan = Program.objects.create(

@@ -309,6 +309,7 @@ const tr = {
     historyPlans: "Planlar",
     chatA11y: "{{title}}, {{date}}",
     chatMoreA11y: "Sohbet seçenekleri",
+    chatContinue: "Sohbete devam et",
     chatDelete: "Sohbeti sil",
     chatDeleteTitle: "Bu sohbet silinsin mi?",
     chatDeleteBody:

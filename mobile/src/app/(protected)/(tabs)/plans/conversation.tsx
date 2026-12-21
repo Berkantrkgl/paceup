@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 
 import { PacerLine, UserBubble } from "@/components/chat/ChatRows";
 import { AppText } from "@/components/ui/AppText";
+import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
 import { PaceSpinner } from "@/components/ui/PaceSpinner";
 import { intlLocale } from "@/i18n";
@@ -92,79 +93,102 @@ export default function ConversationScreen() {
     year: "numeric",
   });
 
+  const continueChat = () =>
+    router.navigate({
+      pathname: "/(protected)/(tabs)/plans",
+      params: { resume: conv.id },
+    });
+
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={[
-        styles.content,
-        { paddingBottom: insets.bottom + theme.space.xxl },
-      ]}
-      showsVerticalScrollIndicator={false}
-    >
-      <View style={styles.head}>
-        <AppText
-          variant="title2"
-          style={styles.title}
-          accessibilityRole="header"
-        >
-          {conv.title || t("plans.chatUntitled")}
-        </AppText>
-        <AppText variant="subhead" color={colors.text.secondary}>
-          {date}
-        </AppText>
-      </View>
-
-      {conv.messages.map((m, i) =>
-        m.role === "coach" ? (
-          <PacerLine
-            key={m.id}
-            text={m.text}
-            continued={i > 0 && conv.messages[i - 1].role === "coach"}
-          />
-        ) : (
-          <UserBubble key={m.id} text={m.text} />
-        ),
-      )}
-
-      {conv.program_id ? (
-        <Pressable
-          onPress={() =>
-            router.push({
-              pathname: "/(protected)/(tabs)/plans/plan_details",
-              params: { planId: conv.program_id! },
-            })
-          }
-          accessibilityRole="button"
-          style={({ pressed }) => [styles.planRow, pressed && styles.pressed]}
-        >
-          <SymbolView
-            name="calendar"
-            size={20}
-            tintColor={colors.text.primary}
-          />
-          <AppText variant="body" style={styles.grow}>
-            {t("plans.chatPlanLink")}
-          </AppText>
-          <SymbolView
-            name="chevron.right"
-            size={14}
-            weight="semibold"
-            tintColor={colors.text.secondary}
-          />
-        </Pressable>
-      ) : null}
-
-      <Pressable
-        onPress={remove}
-        accessibilityRole="button"
-        style={({ pressed }) => [styles.delete, pressed && styles.dim]}
+    <View style={styles.screen}>
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={[
+          styles.content,
+          // Sabit alt düğmenin altında kalmasın
+          { paddingBottom: insets.bottom + theme.layout.minTouch * 3 },
+        ]}
+        showsVerticalScrollIndicator={false}
       >
-        <SymbolView name="trash" size={14} tintColor={colors.danger} />
-        <AppText variant="subhead" color={colors.danger}>
-          {t("plans.chatDelete")}
-        </AppText>
-      </Pressable>
-    </ScrollView>
+        <View style={styles.head}>
+          <AppText
+            variant="title2"
+            style={styles.title}
+            accessibilityRole="header"
+          >
+            {conv.title || t("plans.chatUntitled")}
+          </AppText>
+          <AppText variant="subhead" color={colors.text.secondary}>
+            {date}
+          </AppText>
+        </View>
+
+        {conv.messages.map((m, i) =>
+          m.role === "coach" ? (
+            <PacerLine
+              key={m.id}
+              text={m.text}
+              continued={i > 0 && conv.messages[i - 1].role === "coach"}
+            />
+          ) : (
+            <UserBubble key={m.id} text={m.text} />
+          ),
+        )}
+
+        {conv.program_id ? (
+          <Pressable
+            onPress={() =>
+              router.push({
+                pathname: "/(protected)/(tabs)/plans/plan_details",
+                params: { planId: conv.program_id! },
+              })
+            }
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.planRow, pressed && styles.pressed]}
+          >
+            <SymbolView
+              name="calendar"
+              size={20}
+              tintColor={colors.text.primary}
+            />
+            <AppText variant="body" style={styles.grow}>
+              {t("plans.chatPlanLink")}
+            </AppText>
+            <SymbolView
+              name="chevron.right"
+              size={14}
+              weight="semibold"
+              tintColor={colors.text.secondary}
+            />
+          </Pressable>
+        ) : null}
+
+        <Pressable
+          onPress={remove}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.delete, pressed && styles.dim]}
+        >
+          <SymbolView name="trash" size={14} tintColor={colors.danger} />
+          <AppText variant="subhead" color={colors.danger}>
+            {t("plans.chatDelete")}
+          </AppText>
+        </Pressable>
+      </ScrollView>
+
+      {/* Sayfanın tek aksiyonu: kaldığın yerden devam */}
+      <View
+        style={[
+          styles.footer,
+          { paddingBottom: insets.bottom + theme.space.md },
+        ]}
+      >
+        <Button
+          label={t("plans.chatContinue")}
+          icon="arrow.uturn.forward"
+          onPress={continueChat}
+        />
+      </View>
+    </View>
   );
 }
 
@@ -199,4 +223,15 @@ const makeStyles = (t: Theme) =>
       minHeight: t.layout.minTouch,
     },
     dim: { opacity: opacity.muted },
+    footer: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: 0,
+      paddingHorizontal: t.layout.screenPadding,
+      paddingTop: t.space.md,
+      backgroundColor: t.colors.background,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: t.colors.border,
+    },
   });

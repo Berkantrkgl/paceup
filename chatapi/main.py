@@ -25,6 +25,7 @@ from agent.utils.helper_functions import (
     close_checkpointer,
     close_http_client,
     format_tool_response,
+    load_prior_conversation,
     record_chat_history,
     init_checkpointer,
     record_token_usage,
@@ -382,6 +383,13 @@ async def stream_chat(
                 user_text = extract_text_content(last_msg["content"])
                 turn_in.append({"role": "user", "text": user_text})
                 inputs = {"messages": [HumanMessage(content=user_text)]}
+                # Geçmiş'ten devam: hafızası silinmiş (7 gün) bir sohbetin ilk mesajında
+                # önceki konuşma özet olarak verilir. Yeni sohbette Geçmiş'te kayıt yoktur.
+                if app_language and not state_msgs and not snapshot.values.get("summary"):
+                    prior = await load_prior_conversation(config, inp.thread_id)
+                    if prior:
+                        logger.info("Resuming archived conversation: thread=%s", inp.thread_id)
+                        inputs["summary"] = prior
 
             async for chunk in graph.astream_events(
                 inputs, config=config, version="v2"

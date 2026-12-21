@@ -53,7 +53,9 @@ import { PlanCard } from "@/components/plans/PlanCard";
 import { PacerSidebar } from "@/components/plans/PacerSidebar";
 import {
   deleteConversation,
+  fetchConversation,
   fetchConversations,
+  toChatMessages,
   type ConversationSummary,
 } from "@/lib/conversations";
 import { PlansTour } from "@/components/tour/PlansTour";
@@ -130,10 +132,12 @@ export default function PlansScreen() {
   const reducedMotion = useReducedMotion();
   // ?prefill=… girişi doldurur; ?history=1 kenar çubuğunu (Geçmiş) açar
   // ?focus=1 mesaj kutusuna odaklanır (klavye açılır)
-  const { prefill, history, focus } = useLocalSearchParams<{
+  // ?resume=<sohbet id> Geçmiş'teki bir sohbeti açık sohbet yapar (kaldığı yerden devam)
+  const { prefill, history, focus, resume } = useLocalSearchParams<{
     prefill?: string;
     history?: string;
     focus?: string;
+    resume?: string;
   }>();
 
   const [programs, setPrograms] = useState<Program[]>([]);
@@ -280,6 +284,29 @@ export default function PlansScreen() {
       if (e.translationX > 40 || e.velocityX > 400)
         runOnJS(setSidebarOpen)(true);
     });
+
+  useEffect(() => {
+    if (!resume || !chat.loaded) return;
+    router.setParams({ resume: undefined });
+    (async () => {
+      try {
+        const token = await getValidToken();
+        if (!token) return;
+        const detail = await fetchConversation(token, resume);
+        if (detail.thread_id !== chat.threadId) {
+          chat.resume(detail.thread_id, toChatMessages(detail));
+          setDraft("");
+          setFreshPlanId(null);
+          // Bırakılan sohbet kenar çubuğuna, devam edilen listeden çıkar
+          setTimeout(fetchChats, 800);
+        }
+      } catch {
+        Alert.alert(t("plans.chatLoadError"));
+      }
+    })();
+    // yalnızca bağlantı gelince
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resume, chat.loaded]);
 
   /** Kenar çubuğundan bir eylem: önce çubuk kapanır, sonra eylem (sayfa / sayfa sayfası) */
   const fromSidebar = (fn: () => void) => {

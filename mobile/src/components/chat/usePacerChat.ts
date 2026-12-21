@@ -509,6 +509,18 @@ export function usePacerChat({ userId, onPlanMaybeCreated }: Options) {
     setMessages([]);
   }, []);
 
+  /** Geçmiş'teki bir sohbeti açık sohbet yapar (kaldığı yerden devam). Telefona kayıt
+   *  mevcut kaydetme etkisiyle olur; açık sohbet zaten sunucuda Geçmiş'te. */
+  const resume = useCallback((id: string, restored: ChatMessage[]) => {
+    sourceRef.current?.removeAllEventListeners();
+    sourceRef.current?.close();
+    sourceRef.current = null;
+    setIsTyping(false);
+    lastPayloadRef.current = null;
+    setThreadId(id);
+    setMessages(restored);
+  }, []);
+
   const activeToolId =
     messages.find((m) => m.sender === "tool_widget" && !m.toolData?.submitted)
       ?.id ?? null;
@@ -525,5 +537,6 @@ export function usePacerChat({ userId, onPlanMaybeCreated }: Options) {
     submitTool,
     retry,
     startNew,
+    resume,
   };
 }

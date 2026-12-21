@@ -39,11 +39,16 @@ class ConversationViewSet(
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        return (
+        qs = (
             Conversation.objects.filter(user=self.request.user)
             .annotate(message_count=Count("messages"))
             .order_by("-last_message_at")
         )
+        # chatapi süresi dolmuş bir sohbete devam edilirken geçmişi thread_id ile bulur
+        thread_id = self.request.query_params.get("thread_id")
+        if thread_id:
+            qs = qs.filter(thread_id=thread_id)
+        return qs
 
     def get_serializer_class(self):
         return ConversationDetailSerializer if self.action == "retrieve" else ConversationSerializer

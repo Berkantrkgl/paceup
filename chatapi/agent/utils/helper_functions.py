@@ -323,6 +323,35 @@ async def record_chat_history(
         logger.error("Chat history could not be recorded: %s", result.get("error"))
 
 
+PRIOR_MESSAGES = 30
+PRIOR_MESSAGE_CHARS = 600
+
+
+async def load_prior_conversation(config: RunnableConfig, thread_id: str) -> Optional[str]:
+    """Hafızası (checkpoint) silinmiş bir sohbete devam ediliyorsa, kullanıcının Geçmiş'teki
+    kopyasından son mesajları özet olarak döndürür; yoksa None."""
+    listing = await call_api("GET", "/chat/conversations/", config, params={"thread_id": thread_id})
+    items = listing if isinstance(listing, list) else listing.get("results", [])
+    if not items:
+        return None
+    detail = await call_api("GET", f"/chat/conversations/{items[0]['id']}/", config)
+    messages = detail.get("messages") or []
+    if not messages:
+        return None
+    label = {"user": "KULLANICI", "coach": "KOÇ", "answer": "FORM CEVABI"}
+    lines = []
+    for m in messages[-PRIOR_MESSAGES:]:
+        text = (m.get("text") or "").strip()
+        if len(text) > PRIOR_MESSAGE_CHARS:
+            text = text[:PRIOR_MESSAGE_CHARS] + "…"
+        lines.append(f"[{label.get(m.get('role'), '?')}]: {text}")
+    return (
+        "Kullanıcı daha önceki bir sohbetine geri döndü ve kaldığı yerden devam ediyor. "
+        "Önceki konuşmanın son kısmı (aynı dilde ve bağlamda devam et; tekrar selamlama):\n"
+        + "\n".join(lines)
+    )
+
+
 async def fetch_user_context_data(config: RunnableConfig) -> dict:
     # Üç Django çağrısı aynı anda (eskiden sırayla, her ajan adımında)
     user_data, stats_data, program_data = await asyncio.gather(

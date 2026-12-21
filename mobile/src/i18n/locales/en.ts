@@ -311,6 +311,7 @@ const en: Messages = {
     historyPlans: "Plans",
     chatA11y: "{{title}}, {{date}}",
     chatMoreA11y: "Chat options",
+    chatContinue: "Continue this chat",
     chatDelete: "Delete chat",
     chatDeleteTitle: "Delete this chat?",
     chatDeleteBody:
