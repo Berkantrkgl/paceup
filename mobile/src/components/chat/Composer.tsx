@@ -28,6 +28,11 @@ type Props = {
   inputRef?: React.Ref<TextInput>;
   /** Sohbet varsa girişin solunda "Yeni sohbet" düğmesi */
   onNewChat?: () => void;
+  /**
+   * Altta bırakılacak boşluk: klavye kapalıyken sekme çubuğu + ev göstergesi,
+   * açıkken 0 (kutu klavyenin hemen üstüne oturur).
+   */
+  bottomInset?: number;
 };
 
 /**
@@ -46,16 +51,24 @@ export const Composer = forwardRef<View, Props>(function Composer(
     onPremium,
     inputRef,
     onNewChat,
+    bottomInset = 0,
   },
   ref,
 ) {
   const { t } = useTranslation();
-  const { colors, isDark } = useTheme();
+  const { colors, isDark, theme } = useTheme();
   const styles = useThemedStyles(makeStyles);
 
   if (blocked) {
     return (
-      <View ref={ref} style={[styles.bar, styles.blocked]}>
+      <View
+        ref={ref}
+        style={[
+          styles.bar,
+          styles.blocked,
+          { paddingBottom: theme.space.md + bottomInset },
+        ]}
+      >
         <AppText variant="subhead" color={colors.text.secondary}>
           {t("plans.quotaBlocked")}
         </AppText>
@@ -78,7 +91,10 @@ export const Composer = forwardRef<View, Props>(function Composer(
         : t("plans.composerPlaceholder");
 
   return (
-    <View ref={ref} style={styles.bar}>
+    <View
+      ref={ref}
+      style={[styles.bar, { paddingBottom: theme.space.sm + bottomInset }]}
+    >
       {quotaLow ? (
         <View style={styles.quota}>
           <AppText

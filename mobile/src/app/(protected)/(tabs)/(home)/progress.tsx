@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import React, {
   useCallback,
   useContext,
@@ -39,6 +40,8 @@ const ProgressScreen = () => {
   const { user, getValidToken, refreshUserData } = useContext(AuthContext);
   const { colors, isDark } = useTheme();
   const styles = useThemedStyles(makeStyles);
+  // Sekme çubuğu içeriğin üstünde: son satır altında kalmasın (ekran yeniden tasarlanınca token'a geçer)
+  const tabInsets = useSafeAreaInsets();
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeChart, setActiveChart] = useState<"distance" | "pace">(
@@ -223,7 +226,10 @@ const ProgressScreen = () => {
     <View style={styles.container}>
       <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: tabInsets.bottom + 20 },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl

@@ -14,6 +14,7 @@ import {
   ActionSheetIOS,
   Alert,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   type ScrollView,
   LayoutAnimation,
@@ -122,9 +123,11 @@ export default function PlansScreen() {
   const router = useRouter();
   const reducedMotion = useReducedMotion();
   // ?prefill=… girişi doldurur; ?history=1 geçmiş yığınını dokunuşla aynı yoldan açar
-  const { prefill, history } = useLocalSearchParams<{
+  // ?focus=1 mesaj kutusuna odaklanır (klavye açılır)
+  const { prefill, history, focus } = useLocalSearchParams<{
     prefill?: string;
     history?: string;
+    focus?: string;
   }>();
 
   const [programs, setPrograms] = useState<Program[]>([]);
@@ -140,8 +143,21 @@ export default function PlansScreen() {
   const planAnchorRef = useRef<View>(null);
   /** Açılışta zaten var olan satırlar canlandırılmaz (saklanan sohbet geri gelirken). */
   const initialKeys = useRef<Set<string> | null>(null);
-  /** Geçmiş yığını açıldı: içerik boyu değişince en üste kaydırılacak */
-  const scrollToTopPending = useRef(false);
+  // Klavye açıkken mesaj kutusu sekme çubuğunun payını bırakmaz: klavyenin üstüne oturur.
+  // "will" olayları: değişim klavyenin kendi animasyonuyla aynı anda olur.
+  const [keyboardUp, setKeyboardUp] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardWillShow", () =>
+      setKeyboardUp(true),
+    );
+    const hide = Keyboard.addListener("keyboardWillHide", () =>
+      setKeyboardUp(false),
+    );
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
 
   const todayKey = toDateKey(new Date());
 
@@ -194,6 +210,12 @@ export default function PlansScreen() {
     setDraft(prefill);
     router.setParams({ prefill: undefined });
   }, [prefill, router]);
+
+  useEffect(() => {
+    if (focus !== "1" || load !== "ready" || !chat.loaded) return;
+    router.setParams({ focus: undefined });
+    inputRef.current?.focus();
+  }, [focus, load, chat.loaded, router]);
 
   useEffect(() => {
     if (history !== "1" || load !== "ready" || !chat.loaded) return;
@@ -250,10 +272,22 @@ export default function PlansScreen() {
     }
     const opening = !historyOpen;
     setHistoryOpen(opening);
-    // Ters listede yığın yukarı doğru büyür ve başlığı ekranın üstünden taşar:
-    // açılınca listenin görünen üstüne (ters listede "son") kaydırılır, başlık ve
-    // bütün eski planlar görünür. Liste yeni boyunu bildirince (onContentSizeChange).
-    scrollToTopPending.current = opening;
+    // Ters listede yığın yukarı doğru büyür ve başlığı ekranın üstünden taşar: açılınca
+    // görünen üste kaydırılır. Açılma animasyonu bitince: önce kaydırırsak liste "alttaki
+    // yerini koru" davranışıyla (maintainVisibleContentPosition) geri çeker; kısa sohbette
+    // böyle oluyordu. FlatList'in scrollToEnd'i eski satır boyunu kullanır; yerel
+    // ScrollView gerçek boyu bilir (ters listede yerel "son" görünen üsttür).
+    if (opening) {
+      setTimeout(
+        () =>
+          (
+            listRef.current?.getNativeScrollRef() as ScrollView | null
+          )?.scrollToEnd({ animated: !reducedMotion }),
+        reducedMotion
+          ? 0
+          : theme.motion.duration.base + theme.motion.duration.fast / 3,
+      );
+    }
   };
 
   const openDetails = (p: Program) =>
@@ -673,16 +707,6 @@ export default function PlansScreen() {
             showsVerticalScrollIndicator={false}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
-            onContentSizeChange={() => {
-              if (!scrollToTopPending.current) return;
-              scrollToTopPending.current = false;
-              // FlatList'in scrollToEnd'i satırların eski boyunu kullanır (açılan yığın
-              // henüz ölçülmedi); yerel ScrollView gerçek içerik boyunu bilir. Ters
-              // listede yerel "son" görünen üsttür.
-              (
-                listRef.current?.getNativeScrollRef() as ScrollView | null
-              )?.scrollToEnd({ animated: !reducedMotion });
-            }}
           />
         )}
 
@@ -694,6 +718,7 @@ export default function PlansScreen() {
           onSend={sendDraft}
           onFocus={scrollToNewest}
           onNewChat={hasMessages ? startNewChat : undefined}
+          bottomInset={keyboardUp ? 0 : insets.bottom}
           mode={composerMode}
           quotaLow={quotaLow}
           blocked={!chat.canUseChat}

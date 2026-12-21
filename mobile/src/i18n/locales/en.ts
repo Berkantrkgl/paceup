@@ -13,7 +13,7 @@ const en: Messages = {
   tabs: {
     home: "Home",
     calendar: "Calendar",
-    plans: "Plans",
+    plans: "{{coach}}",
     profile: "Profile",
   },
   workoutType: {
@@ -292,7 +292,7 @@ const en: Messages = {
     sheetCancel: "Cancel",
   },
   plans: {
-    title: "Plans",
+    title: "{{coach}}",
     newChat: "New chat",
     newChatA11y: "Start a new chat with {{coach}}",
     newChatConfirmTitle: "Start a new chat?",

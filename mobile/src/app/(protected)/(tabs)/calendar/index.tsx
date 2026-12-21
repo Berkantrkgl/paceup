@@ -342,7 +342,11 @@ export default function CalendarScreen() {
         scrollEventThrottle={64}
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + theme.space.sm },
+          {
+            paddingTop: insets.top + theme.space.sm,
+            // Sekme çubuğu içeriğin üstünde (iOS'un kendi çubuğu): son satır altında kalmasın
+            paddingBottom: insets.bottom + theme.space.xl,
+          },
         ]}
         showsVerticalScrollIndicator={false}
         refreshControl={

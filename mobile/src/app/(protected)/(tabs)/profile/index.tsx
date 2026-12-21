@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import React, { useContext, useRef, useState } from "react";
 import {
   Alert,
@@ -77,6 +78,8 @@ const ProfileScreen = () => {
     useContext(AuthContext);
   const { colors, isDark } = useTheme();
   const styles = useThemedStyles(makeStyles);
+  // Sekme çubuğu içeriğin üstünde: son satır altında kalmasın (ekran yeniden tasarlanınca token'a geçer)
+  const tabInsets = useSafeAreaInsets();
   const [uploading, setUploading] = useState(false);
   const premiumTourRef = useRef<View>(null);
   const identityTourRef = useRef<View>(null);
@@ -765,7 +768,10 @@ const ProfileScreen = () => {
         backgroundColor={colors.background}
       />
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: tabInsets.bottom + 60 },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         {/* USER CARD */}

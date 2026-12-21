@@ -13,7 +13,7 @@ const tr = {
   tabs: {
     home: "Ana Sayfa",
     calendar: "Takvim",
-    plans: "Planlama",
+    plans: "{{coach}}",
     profile: "Profil",
   },
   workoutType: {
@@ -290,7 +290,7 @@ const tr = {
     sheetCancel: "Vazgeç",
   },
   plans: {
-    title: "Planlama",
+    title: "{{coach}}",
     newChat: "Yeni sohbet",
     newChatA11y: "{{coach}}'la yeni sohbet başlat",
     newChatConfirmTitle: "Yeni sohbet başlasın mı?",

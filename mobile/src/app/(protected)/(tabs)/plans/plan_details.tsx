@@ -21,6 +21,7 @@ import {
   View,
 } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 
 import { VolumeChart } from "@/components/calendar/VolumeChart";
@@ -93,6 +94,8 @@ export default function PlanDetailsScreen() {
   const { colors, isDark, theme } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const reducedMotion = useReducedMotion();
+  // Sekme içinde: alt boşluk = sekme çubuğu + ev göstergesi (TabSafeArea)
+  const insets = useSafeAreaInsets();
 
   const [plan, setPlan] = useState<Program | null>(null);
   const [load, setLoad] = useState<"loading" | "ready" | "error">("loading");
@@ -492,7 +495,7 @@ export default function PlanDetailsScreen() {
         contentContainerStyle={[
           styles.content,
           // Sabit düğmenin altında kalmasın
-          { paddingBottom: theme.layout.minTouch * 3 },
+          { paddingBottom: theme.layout.minTouch * 3 + insets.bottom },
         ]}
         showsVerticalScrollIndicator={false}
       >
@@ -539,7 +542,12 @@ export default function PlanDetailsScreen() {
       </ScrollView>
 
       {plan.status !== "active" ? (
-        <View style={styles.footer}>
+        <View
+          style={[
+            styles.footer,
+            { paddingBottom: theme.space.md + insets.bottom },
+          ]}
+        >
           <Button
             label={t("planDetail.restart")}
             icon="arrow.clockwise"
