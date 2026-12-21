@@ -13,7 +13,7 @@ import { WorkoutTypeTag } from "@/components/ui/WorkoutTypeMark";
 import { intlLocale } from "@/i18n";
 import { formatPace, type Workout, type WorkoutStatus } from "@/lib/workouts";
 import { useTheme } from "@/theme/ThemeContext";
-import type { Theme } from "@/theme/tokens";
+import { opacity, withAlpha, type Theme } from "@/theme/tokens";
 import { useThemedStyles } from "@/theme/useThemedStyles";
 
 export type PacerReply = { label: string; onPress: () => void };
@@ -88,7 +88,8 @@ export function DayCard({
   return (
     <Animated.View entering={FadeIn.duration(theme.motion.duration.base)}>
       <LinearGradient
-        colors={[tint + "33", colors.surface]}
+        // Yüzeyin üstünde aynı rengin saydamına geçer: açık zeminde arada gri oluşmaz
+        colors={[withAlpha(tint, opacity.wash), withAlpha(tint, 0)]}
         locations={[0, 0.7]}
         style={styles.card}
       >
@@ -221,6 +222,7 @@ function StatusBadge({
 const makeStyles = (t: Theme) =>
   StyleSheet.create({
     card: {
+      backgroundColor: t.colors.surface,
       borderRadius: t.radius.xl,
       padding: t.space.lg,
       gap: t.space.lg,

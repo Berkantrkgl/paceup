@@ -55,6 +55,7 @@ import { Chip } from "@/components/ui/Chip";
 import { PaceSpinner } from "@/components/ui/PaceSpinner";
 import { API_URL } from "@/constants/Config";
 import { intlLocale } from "@/i18n";
+import { QUOTA_WARNING_TOKENS } from "@/lib/allowance";
 import { toDateKey, type Program } from "@/lib/workouts";
 import { useTheme } from "@/theme/ThemeContext";
 import { motion, type Theme } from "@/theme/tokens";
@@ -63,7 +64,6 @@ import type { ChatMessage } from "@/types/plans";
 import { AuthContext } from "@/utils/authContext";
 
 /** Ücretsiz hakkın bu kadarı kalınca girişin üstünde sessiz bir satır belirir. */
-const QUOTA_WARNING_TOKENS = 10000;
 const EASE = Easing.bezier(...motion.easing);
 /** Yeni satır kompozerden yükselerek gelir; Reduce Motion açıksa Reanimated atlar. */
 const ENTER = FadeInDown.duration(motion.duration.base + 50).easing(EASE);

@@ -228,7 +228,7 @@ export default function WorkoutDetail() {
       <LinearGradient
         colors={[
           withAlpha(colors.workout[type], opacity.wash),
-          colors.background,
+          withAlpha(colors.workout[type], 0),
         ]}
         locations={[0, 0.45]}
         style={StyleSheet.absoluteFill}

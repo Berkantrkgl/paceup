@@ -5,7 +5,12 @@ import { useTranslation } from "react-i18next";
 
 import { AppText } from "@/components/ui/AppText";
 import { useTheme } from "@/theme/ThemeContext";
-import type { Theme, WorkoutType } from "@/theme/tokens";
+import {
+  opacity,
+  withAlpha,
+  type Theme,
+  type WorkoutType,
+} from "@/theme/tokens";
 import { useThemedStyles } from "@/theme/useThemedStyles";
 
 /** Her tipin simgesi: tip hiçbir yerde yalnızca renkle ayrılmaz. */
@@ -24,7 +29,9 @@ export function WorkoutTypeTag({ type }: { type: WorkoutType }) {
   const styles = useThemedStyles(makeStyles);
   const color = colors.workout[type];
   return (
-    <View style={[styles.tag, { backgroundColor: color + "2E" }]}>
+    <View
+      style={[styles.tag, { backgroundColor: withAlpha(color, opacity.tag) }]}
+    >
       <SymbolView
         name={WORKOUT_SYMBOL[type]}
         size={13}

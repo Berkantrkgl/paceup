@@ -30,6 +30,7 @@ import { DayCard, type PacerReply } from "@/components/home/DayCard";
 import { WeekStrip, type StripDay } from "@/components/home/WeekStrip";
 import { HomeTour } from "@/components/tour/HomeTour";
 import { AppText } from "@/components/ui/AppText";
+import { StreakPill } from "@/components/ui/Pill";
 import { Button } from "@/components/ui/Button";
 import { PacerAvatar } from "@/components/ui/PacerAvatar";
 import { API_URL } from "@/constants/Config";
@@ -475,26 +476,6 @@ export default function HomeScreen() {
   );
 }
 
-/** Başlık çubuğunun sağındaki seri hapı. Nötr: tip renkleriyle ve turuncuyla karışmaz. */
-function StreakPill({ count }: { count: number }) {
-  const { t } = useTranslation();
-  const styles = useThemedStyles(makeStyles);
-  const { colors } = useTheme();
-  const label = t("home.streak", { count });
-  return (
-    <View style={styles.streak} accessible accessibilityLabel={label}>
-      <SymbolView name="flame.fill" size={13} tintColor={colors.text.primary} />
-      <AppText
-        variant="footnote"
-        style={styles.bold}
-        maxFontSizeMultiplier={1.3}
-      >
-        {label}
-      </AppText>
-    </View>
-  );
-}
-
 /** Planı olmayan (ya da planı biten) koşucu: Pacer'la plan kurmanın üç adımı ve tek aksiyon. */
 function NoPlan({ title, body }: { title: string; body: string }) {
   const { t } = useTranslation();
@@ -616,15 +597,6 @@ const makeStyles = (t: Theme) =>
       backgroundColor: t.colors.background,
     },
     bold: { fontWeight: "700" },
-    streak: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: t.space.xs,
-      paddingHorizontal: t.space.md,
-      paddingVertical: t.space.xs,
-      borderRadius: t.radius.pill,
-      backgroundColor: t.colors.surfaceVariant,
-    },
     loader: { marginTop: t.space.xxxl },
     block: { gap: t.space.md, marginTop: t.space.xl },
     empty: {

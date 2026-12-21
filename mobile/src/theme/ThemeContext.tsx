@@ -7,7 +7,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import { useColorScheme } from "react-native";
+import { Appearance, useColorScheme } from "react-native";
 import {
   darkTheme,
   lightTheme,
@@ -72,6 +72,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       // Sessizce yut — state zaten güncel
     }
   }, []);
+
+  // iOS'un kendi parçaları (gezinme çubuğu, cam düğmeler, uyarılar, seçiciler, klavye)
+  // uygulamanın temasını izlesin: telefon koyu, uygulama "Aydınlık" ise geri düğmesi
+  // açık zeminde beyaz kalmasın. "Sistem"de geçersiz kılma kalkar.
+  useEffect(() => {
+    if (!hydrated) return;
+    Appearance.setColorScheme(preference === "system" ? null : preference);
+  }, [preference, hydrated]);
 
   const resolvedName = resolveTheme(preference, systemScheme);
   const theme = resolvedName === "light" ? lightTheme : darkTheme;

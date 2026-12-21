@@ -157,7 +157,7 @@ export function RescheduleSheet({
                   key={w.id}
                   colors={[
                     withAlpha(colors.workout[w.workout_type], opacity.wash),
-                    colors.surface,
+                    withAlpha(colors.workout[w.workout_type], 0),
                   ]}
                   locations={[0, 0.8]}
                   style={styles.missedCard}
@@ -368,6 +368,7 @@ const makeStyles = (t: Theme) =>
     flex: { flex: 1, gap: t.space.xxs },
     stack: { gap: t.space.sm },
     missedCard: {
+      backgroundColor: t.colors.surface,
       borderRadius: t.radius.xl,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: t.colors.borderStrong,

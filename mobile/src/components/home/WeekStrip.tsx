@@ -9,7 +9,7 @@ import { WORKOUT_SYMBOL } from "@/components/ui/WorkoutTypeMark";
 import { intlLocale } from "@/i18n";
 import type { Workout, WorkoutStatus } from "@/lib/workouts";
 import { useTheme } from "@/theme/ThemeContext";
-import type { Theme } from "@/theme/tokens";
+import { opacity, withAlpha, type Theme } from "@/theme/tokens";
 import { useThemedStyles } from "@/theme/useThemedStyles";
 
 export type StripDay = {
@@ -120,7 +120,7 @@ export function DayMark({
     } else if (day.status === "missed" || day.status === "skipped") {
       symbol = "xmark";
       tint = colors.danger;
-      fill = colors.danger + "26";
+      fill = withAlpha(colors.danger, opacity.tint);
     } else {
       symbol = WORKOUT_SYMBOL[type];
       tint = c;

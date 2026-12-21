@@ -124,25 +124,25 @@ export const darkColors: ThemeColors = {
 // ═════════════════════════════════════════════
 //                 LIGHT TOKENS
 // ═════════════════════════════════════════════
-// Warm (sıcak) light palet — pure white yerine hafif krem/bej tonları.
-// Arkaplan hafif sarımsı-bej, yüzeyler kırık beyaz, metin koyu kahve-siyah.
-// Marka rengi (turuncu) dark ile birebir aynı tutuldu.
+// Koyu "Carbon" paletinin açık karşılığı: nötr griler (krem / kahve tonu yok).
+// Zemin açık gri, kartlar beyaz, yükseltilmiş yüzey (hap, çip, giriş) iki zeminde de
+// seçilecek kadar koyu gri; metin neredeyse siyah. Marka turuncusu dark ile aynı.
 
 export const lightColors: ThemeColors = {
-  background: "#FBF7F2", // Sıcak krem
-  surface: "#FFFFFF", // Kart zemini (temiz beyaz, background ile kontrast)
-  surfaceVariant: "#F5EFE6", // Yükseltilmiş yüzey / input (bej)
-  overlay: "rgba(40, 28, 18, 0.45)", // Kahve tonlu scrim
+  background: "#F2F2F2", // Açık karbon zemin
+  surface: "#FFFFFF", // Kart / grup zemini
+  surfaceVariant: "#E6E6E6", // Yükseltilmiş yüzey: hap, çip, giriş
+  overlay: "rgba(0, 0, 0, 0.4)", // Nötr scrim
 
-  border: "#ECE3D4", // Sıcak bej border
-  borderStrong: "#D9CCB6",
+  border: "#E0E0E0",
+  borderStrong: "#C8C8C8",
 
   text: {
-    primary: "#1F1B16", // Kahve-siyah
-    secondary: "#6B5F52", // Sıcak gri-kahve
-    disabled: "#A89C8E",
+    primary: "#111111",
+    secondary: "#6B6B6B",
+    disabled: "#A6A6A6",
     inverse: "#FFFFFF",
-    onTint: "rgba(31, 27, 22, 0.75)",
+    onTint: "rgba(17, 17, 17, 0.72)",
   },
 
   accent: "#FF4501", // Marka — dark ile aynı
@@ -160,11 +160,11 @@ export const lightColors: ThemeColors = {
     tempo: "#D6336C",
     interval: "#B8860B",
     long: "#7B3F96",
-    rest: "#8A8278",
+    rest: "#85817B",
   },
 
-  shadow: "rgba(60, 42, 24, 0.10)", // Sıcak ton gölge
-  inactive: "#B8AC9C",
+  shadow: "rgba(0, 0, 0, 0.08)",
+  inactive: "#B3B3B3",
 
   white: "#FFFFFF",
   transparent: "transparent",
@@ -312,6 +312,10 @@ export const layout = {
   planBar: 56,
   /** Mesaj kutusunun büyüyebileceği en fazla yükseklik (~5 satır), sonra kayar */
   composerMax: 120,
+  /** İnce ilerleme çubuğu (plan ilerlemesi, sohbet hakkı) */
+  progressTrack: 6,
+  /** Profil fotoğrafı */
+  avatar: 72,
 } as const;
 
 /**
