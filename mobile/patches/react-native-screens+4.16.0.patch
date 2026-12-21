@@ -1,0 +1,21 @@
+diff --git a/node_modules/react-native-screens/ios/RNSScreenStack.mm b/node_modules/react-native-screens/ios/RNSScreenStack.mm
+index 229dc58..5a10bb0 100644
+--- a/node_modules/react-native-screens/ios/RNSScreenStack.mm
++++ b/node_modules/react-native-screens/ios/RNSScreenStack.mm
+@@ -230,13 +230,9 @@ - (BOOL)navigationBar:(UINavigationBar *)navigationBar shouldPopItem:(UINavigati
+     // which we check indirectly by checking if transitionCoordinator is set.
+     // If it's not, we are safe to proceed.
+     if (self.transitionCoordinator == nil) {
+-      // We still need to disable interactions for back button so click effects are not applied,
+-      // and there is unfortunately no better place for it currently
+-      UIView *button = [navigationBar rnscreens_findBackButtonWrapperView];
+-      if (button != nil) {
+-        button.userInteractionEnabled = false;
+-      }
+-
++      // PaceUp yaması: geri tuşu burada kapatılmıyor. Açılması didPopItem'a kalıyordu; dönülen
++      // ekranın başlığı gizliyse tuş bulunamıyor, kapalı kalıyor ve bir sonraki sayfada iOS aynı
++      // tuşu kullandığı için geri çalışmıyordu. 4.18'de bu mantık kütüphaneden kaldırıldı.
+       return true;
+     }
+ 
