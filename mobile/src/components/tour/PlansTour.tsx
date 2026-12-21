@@ -40,7 +40,7 @@ const STEPS: TourStep[] = [
     target: "chatbot",
   },
   {
-    text: "Kurduğun planlar sohbette kalır;\neskileri Geçmiş planlar'da.",
+    text: "Planların ve önceki sohbetlerin\nburada, kenar çubuğunda.",
     target: "planList",
   },
 ];

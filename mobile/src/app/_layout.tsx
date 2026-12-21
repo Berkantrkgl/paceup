@@ -1,5 +1,6 @@
 // i18n en başta: ilk render'dan önce dil hazır olsun
 import "@/i18n";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { ThemeProvider, useTheme } from "@/theme/ThemeContext";
 import { AuthContext, AuthProvider } from "@/utils/authContext";
@@ -88,12 +89,14 @@ function ThemedShell() {
 export default function RootLayout() {
   return (
     // Klavyenin anlık konumu (sohbette mesaj kutusu klavyeyle birlikte iner)
-    <KeyboardProvider>
-      <ThemeProvider>
-        <AuthProvider>
-          <ThemedShell />
-        </AuthProvider>
-      </ThemeProvider>
-    </KeyboardProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <KeyboardProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <ThemedShell />
+          </AuthProvider>
+        </ThemeProvider>
+      </KeyboardProvider>
+    </GestureHandlerRootView>
   );
 }

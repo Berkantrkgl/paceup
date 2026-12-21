@@ -14,21 +14,23 @@ import {
   ActionSheetIOS,
   Alert,
   FlatList,
-  type ScrollView,
-  LayoutAnimation,
+  Pressable,
   StyleSheet,
   TextInput,
   View,
 } from "react-native";
+import { SymbolView } from "expo-symbols";
 import Animated, {
   Easing,
   FadeIn,
   FadeInDown,
   LinearTransition,
+  runOnJS,
   useAnimatedStyle,
   useReducedMotion,
 } from "react-native-reanimated";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 
@@ -48,7 +50,7 @@ import { PlanConfirmationTool } from "@/components/chat/tools/PlanConfirmationTo
 import { ProgramSetupTool } from "@/components/chat/tools/ProgramSetupTool";
 import { RunnerProfileTool } from "@/components/chat/tools/RunnerProfileTool";
 import { PlanCard } from "@/components/plans/PlanCard";
-import { PlanHistoryFold } from "@/components/plans/PlanHistoryFold";
+import { PacerSidebar } from "@/components/plans/PacerSidebar";
 import {
   deleteConversation,
   fetchConversations,
@@ -103,7 +105,6 @@ function shows(m: ChatMessage): boolean {
 
 type Item =
   | { key: string; kind: "header" }
-  | { key: string; kind: "history" }
   | { key: string; kind: "divider"; label: string }
   | { key: string; kind: "lead"; text: string }
   | { key: string; kind: "plan"; program: Program; inThread: boolean }
@@ -127,7 +128,7 @@ export default function PlansScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const reducedMotion = useReducedMotion();
-  // ?prefill=… girişi doldurur; ?history=1 geçmiş yığınını dokunuşla aynı yoldan açar
+  // ?prefill=… girişi doldurur; ?history=1 kenar çubuğunu (Geçmiş) açar
   // ?focus=1 mesaj kutusuna odaklanır (klavye açılır)
   const { prefill, history, focus } = useLocalSearchParams<{
     prefill?: string;
@@ -137,7 +138,7 @@ export default function PlansScreen() {
 
   const [programs, setPrograms] = useState<Program[]>([]);
   const [load, setLoad] = useState<"loading" | "ready" | "error">("loading");
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [freshPlanId, setFreshPlanId] = useState<string | null>(null);
 
@@ -145,7 +146,7 @@ export default function PlansScreen() {
   const listRef = useRef<FlatList<Item>>(null);
   const inputRef = useRef<TextInput>(null);
   const composerRef = useRef<View>(null);
-  const planAnchorRef = useRef<View>(null);
+  const sidebarButtonRef = useRef<View>(null);
   /** Açılışta zaten var olan satırlar canlandırılmaz (saklanan sohbet geri gelirken). */
   const initialKeys = useRef<Set<string> | null>(null);
   // Mesaj kutusu klavyeyi her karede izler (parmakla sürükleyip kapatırken de):
@@ -230,8 +231,8 @@ export default function PlansScreen() {
   useEffect(() => {
     if (history !== "1" || load !== "ready" || !chat.loaded) return;
     router.setParams({ history: undefined });
-    if (!historyOpen) toggleHistory();
-    // toggleHistory her çizimde yeni; yalnızca bağlantı gelince çalışsın
+    setSidebarOpen(true);
+    // yalnızca bağlantı gelince çalışsın
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [history, load, chat.loaded]);
 
@@ -272,34 +273,18 @@ export default function PlansScreen() {
     ]);
   };
 
-  const toggleHistory = () => {
-    if (!reducedMotion) {
-      LayoutAnimation.configureNext(
-        LayoutAnimation.create(
-          theme.motion.duration.base,
-          LayoutAnimation.Types.easeOut,
-          LayoutAnimation.Properties.opacity,
-        ),
-      );
-    }
-    const opening = !historyOpen;
-    setHistoryOpen(opening);
-    // Ters listede yığın yukarı doğru büyür ve başlığı ekranın üstünden taşar: açılınca
-    // görünen üste kaydırılır. Açılma animasyonu bitince: önce kaydırırsak liste "alttaki
-    // yerini koru" davranışıyla (maintainVisibleContentPosition) geri çeker; kısa sohbette
-    // böyle oluyordu. FlatList'in scrollToEnd'i eski satır boyunu kullanır; yerel
-    // ScrollView gerçek boyu bilir (ters listede yerel "son" görünen üsttür).
-    if (opening) {
-      setTimeout(
-        () =>
-          (
-            listRef.current?.getNativeScrollRef() as ScrollView | null
-          )?.scrollToEnd({ animated: !reducedMotion }),
-        reducedMotion
-          ? 0
-          : theme.motion.duration.base + theme.motion.duration.fast / 3,
-      );
-    }
+  const edgeSwipe = Gesture.Pan()
+    .activeOffsetX(12)
+    .failOffsetY([-12, 12])
+    .onEnd((e) => {
+      if (e.translationX > 40 || e.velocityX > 400)
+        runOnJS(setSidebarOpen)(true);
+    });
+
+  /** Kenar çubuğundan bir eylem: önce çubuk kapanır, sonra eylem (sayfa / sayfa sayfası) */
+  const fromSidebar = (fn: () => void) => {
+    setSidebarOpen(false);
+    setTimeout(fn, reducedMotion ? 0 : theme.motion.duration.fast + 60);
   };
 
   const openDetails = (p: Program) =>
@@ -463,13 +448,6 @@ export default function PlansScreen() {
     [programs],
   );
   const active = programs.find((p) => p.status === "active") ?? null;
-  const past = useMemo(
-    () =>
-      programs
-        .filter((p) => p.status !== "active")
-        .sort((a, b) => b.start_date.localeCompare(a.start_date)),
-    [programs],
-  );
 
   const pastChats = useMemo(
     () => conversations.filter((c) => c.thread_id !== chat.threadId),
@@ -479,8 +457,6 @@ export default function PlansScreen() {
   const items = useMemo<Item[]>(() => {
     const out: Item[] = [{ key: "header", kind: "header" }];
     if (load === "error") out.push({ key: "loadError", kind: "loadError" });
-    if (past.length || pastChats.length)
-      out.push({ key: "history", kind: "history" });
 
     const threadPlanIds = new Set(
       chat.messages.filter((m) => m.sender === "plan").map((m) => m.planId),
@@ -533,16 +509,7 @@ export default function PlansScreen() {
       }
     }
     return out;
-  }, [
-    load,
-    past.length,
-    pastChats.length,
-    active,
-    chat.loaded,
-    chat.messages,
-    byId,
-    t,
-  ]);
+  }, [load, active, chat.loaded, chat.messages, byId, t]);
 
   // Ters liste: en yeni satır en altta ve listenin başı. Kısa sohbet yine üstten
   // başlar (contentContainer flexGrow + flex-end, ters çevrilmiş eksende).
@@ -642,22 +609,6 @@ export default function PlansScreen() {
             <Chip label={t("common.retry")} onPress={() => fetchPrograms()} />
           </View>
         );
-      case "history":
-        return (
-          <View ref={planAnchorRef} collapsable={false}>
-            <PlanHistoryFold
-              plans={past}
-              conversations={pastChats}
-              planTitle={(id) => programs.find((p) => p.id === id)?.title}
-              onOpenChat={openChat}
-              onChatMore={chatOptions}
-              expanded={historyOpen}
-              onToggle={toggleHistory}
-              onOpen={openPlan}
-              onMore={planOptions}
-            />
-          </View>
-        );
       case "divider":
         return (
           <AppText
@@ -671,11 +622,7 @@ export default function PlansScreen() {
       case "plan":
         return (
           <View
-            ref={
-              !past.length && item.key.startsWith("plan-")
-                ? planAnchorRef
-                : undefined
-            }
+            ref={undefined}
             collapsable={false}
             style={item.inThread ? styles.indented : null}
           >
@@ -778,7 +725,7 @@ export default function PlansScreen() {
             // Ters eksende: paddingBottom görünen üst (durum çubuğu), paddingTop görünen alt
             contentContainerStyle={[
               styles.content,
-              { paddingBottom: insets.top + theme.space.sm },
+              { paddingBottom: insets.top + theme.layout.minTouch },
             ]}
             // Yukarıda okurken yeni içerik gelirse yer kaymaz; en alttaysan takip eder
             maintainVisibleContentPosition={{
@@ -806,14 +753,59 @@ export default function PlansScreen() {
         />
       </Animated.View>
 
-      {/* Durum çubuğunun arkası opak: kayan sohbet saatin altında görünmez */}
+      {/* Sabit üst çubuk (opak: kayan sohbet saatin altında görünmez): kenar çubuğu düğmesi */}
       <View
-        pointerEvents="none"
-        style={[styles.statusBackdrop, { height: insets.top }]}
+        style={[
+          styles.topBar,
+          {
+            paddingTop: insets.top,
+            height: insets.top + theme.layout.minTouch,
+          },
+        ]}
+      >
+        <Pressable
+          ref={sidebarButtonRef}
+          onPress={() => setSidebarOpen(true)}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel={t("plans.sidebarOpen")}
+          style={({ pressed }) => [
+            styles.sidebarButton,
+            pressed && styles.sidebarButtonPressed,
+          ]}
+        >
+          <SymbolView
+            name="sidebar.left"
+            size={18}
+            weight="semibold"
+            tintColor={colors.text.primary}
+          />
+        </Pressable>
+      </View>
+
+      {/* Sol kenardan sağa kaydırınca kenar çubuğu açılır */}
+      <GestureDetector gesture={edgeSwipe}>
+        <View
+          style={[styles.edge, { top: insets.top + theme.layout.minTouch }]}
+        />
+      </GestureDetector>
+
+      <PacerSidebar
+        visible={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        programs={programs}
+        conversations={pastChats}
+        onNewChat={() =>
+          fromSidebar(() => (hasMessages ? startNewChat() : undefined))
+        }
+        onOpenPlan={(p) => fromSidebar(() => openPlan(p))}
+        onPlanMore={planOptions}
+        onOpenChat={(c) => fromSidebar(() => openChat(c))}
+        onChatMore={chatOptions}
       />
 
       <PlansTour
-        highlightRefs={{ chatbot: composerRef, planList: planAnchorRef }}
+        highlightRefs={{ chatbot: composerRef, planList: sidebarButtonRef }}
       />
     </View>
   );
@@ -849,6 +841,31 @@ const makeStyles = (t: Theme) =>
       alignItems: "center",
       justifyContent: "space-between",
       gap: t.space.md,
+    },
+    topBar: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: t.layout.screenPadding,
+      backgroundColor: t.colors.background,
+    },
+    sidebarButton: {
+      width: t.layout.roundControl,
+      height: t.layout.roundControl,
+      borderRadius: t.layout.roundControl / 2,
+      backgroundColor: t.colors.surfaceVariant,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    sidebarButtonPressed: { backgroundColor: t.colors.borderStrong },
+    edge: {
+      position: "absolute",
+      left: 0,
+      bottom: 0,
+      width: t.layout.screenPadding,
     },
     statusBackdrop: {
       position: "absolute",
