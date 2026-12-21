@@ -24,7 +24,10 @@ module.exports = {
     scheme: "paceup",
     userInterfaceStyle: "automatic",
     newArchEnabled: true,
+    // OTA kapalı (ADR 0006): JS düzeltmeleri de App Store build'iyle gelir; uygulama açılışta
+    // güncelleme aramaz. Adres yalnızca expo-updates yapılandırması tam kalsın diye duruyor.
     updates: {
+      enabled: false,
       url:
         process.env.EXPO_PUBLIC_UPDATES_URL ||
         "https://u.expo.dev/your-eas-project-id",
