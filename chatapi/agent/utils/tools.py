@@ -131,6 +131,30 @@ def extract_json_from_llm_response(content: str) -> dict:
     raise ValueError(f"LLM response içinde geçerli JSON bulunamadı. Response: {content[:300]}")
 
 
+PLANNER_FIELDS = (
+    "day_offset",
+    "workout_type",
+    "distance_km",
+    "target_pace_seconds",
+    "title",
+    "description",
+)
+
+
+def normalize_planner_workouts(items) -> list:
+    """Planner çıktısını sözlük listesine çevirir. Kısa biçim (alan adsız dizi) ve
+    eski biçim (alan adlı nesne) ikisi de kabul edilir; bozuk satırlar atlanır."""
+    if not isinstance(items, list):
+        raise ValueError("workouts bir liste değil")
+    out = []
+    for w in items:
+        if isinstance(w, list) and len(w) >= 4:
+            out.append(dict(zip(PLANNER_FIELDS, w)))
+        elif isinstance(w, dict):
+            out.append(w)
+    return out
+
+
 def calculate_duration(pace_seconds: int, distance: float) -> int:
     """
     Pace (sn/km) ve mesafe (km) ile süreyi hesaplar.
@@ -316,35 +340,52 @@ BAŞLIK VE AÇIKLAMA:
 
 MÜSAİT SLOTLAR:
 {slots_payload}
-ÇIKTI — Yalnızca aşağıdaki JSON, başka metin yok. Her hafta tam {workouts_per_week} antrenman:
-{{
-  "workouts": [
-    {{
-      "day_offset": <integer, yukarıdaki offset değerlerinden biri>,
-      "title": <string, {plan_language_name} yaratıcı başlık>,
-      "workout_type": <"easy" | "tempo" | "interval" | "long">,
-      "distance_km": <float, örn: 5.0>,
-      "target_pace_seconds": <integer, sn/km cinsinden hedef pace. Kullanıcının mevcut pace'i {pace_info}. Antrenman tipine göre ayarla: easy daha yavaş, tempo biraz hızlı, interval en hızlı, long orta-yavaş>,
-      "description": <string, interval/tempo detayı veya boş string>
-    }}
-  ]
-}}"""
+ÇIKTI — Yalnızca aşağıdaki JSON, başka metin yok. Her hafta tam {workouts_per_week} antrenman.
+Her antrenman alan adı OLMAYAN bir dizidir, sıra sabittir:
+[day_offset, workout_type, distance_km, target_pace_seconds, title, description]
+- day_offset: integer, yukarıdaki offset değerlerinden biri
+- workout_type: "easy" | "tempo" | "interval" | "long"
+- distance_km: float, örn 5.0
+- target_pace_seconds: integer, sn/km. Kullanıcının mevcut pace'i {pace_info}; easy daha yavaş, tempo biraz hızlı, interval en hızlı, long orta-yavaş
+- title: {plan_language_name} yaratıcı başlık
+- description: interval/tempo detayı, değilse ""
+Örnek: {{"workouts": [[0, "easy", 4.0, 400, "...", ""], [2, "interval", 5.0, 330, "...", "..."]]}}"""
 
     # DEBUG: prompt kullanıcının boy/kilo/cinsiyet/sakatlık bilgilerini içerir.
     logger.debug(f"📋 Planner Prompt:\n{system_prompt}")
 
     # --- ADIM 6: AI ÇAĞRISI ---
-    try:
-        response = await planner_llm.ainvoke(system_prompt)
-        ai_data = extract_json_from_llm_response(response.content)
-        raw_workouts = ai_data.get("workouts", [])
-        logger.debug(f"🤖 Planner LLM Çıktısı ({len(raw_workouts)} antrenman): {json.dumps(raw_workouts, ensure_ascii=False, indent=2)}")
-    except ValueError as e:
-        logger.error(f"❌ AI JSON Parse Hatası: {e}")
+    # Bozuk ya da sınırda kesilmiş çıktıda bir kez yeniden dener (eskiden bütün
+    # çıktı ücreti boşa gidip kullanıcı hata görüyordu).
+    raw_workouts = None
+    for attempt in (1, 2):
+        try:
+            response = await planner_llm.ainvoke(system_prompt)
+        except Exception as e:
+            logger.error(f"❌ AI Çağrı Hatası: {e}")
+            return "HATA: AI planı oluştururken bir hata yaptı."
+        stop = (response.response_metadata or {}).get("stopReason")
+        usage = getattr(response, "usage_metadata", None) or {}
+        logger.info(
+            "Planner çıktısı: deneme=%d stop=%s output_tokens=%s",
+            attempt,
+            stop,
+            usage.get("output_tokens"),
+        )
+        if stop == "max_tokens":
+            logger.error("❌ Plan çıktısı sınırda kesildi (deneme %d)", attempt)
+            continue
+        try:
+            ai_data = extract_json_from_llm_response(response.content)
+            raw_workouts = normalize_planner_workouts(ai_data.get("workouts", []))
+        except ValueError as e:
+            logger.error(f"❌ AI JSON Parse Hatası (deneme {attempt}): {e}")
+            continue
+        if raw_workouts:
+            break
+    if not raw_workouts:
         return "HATA: AI planı geçerli bir formatta oluşturamadı."
-    except Exception as e:
-        logger.error(f"❌ AI Çağrı Hatası: {e}")
-        return "HATA: AI planı oluştururken bir hata yaptı."
+    logger.debug(f"🤖 Planner LLM Çıktısı ({len(raw_workouts)} antrenman): {json.dumps(raw_workouts, ensure_ascii=False)}")
 
     # --- ADIM 7: MATEMATİK VE BACKEND PAYLOAD ---
     final_workout_objects = []
@@ -354,9 +395,12 @@ MÜSAİT SLOTLAR:
         offset = w.get("day_offset")
         if offset not in valid_offsets: continue
 
-        dist = float(w.get("distance_km", 0))
-        w_type = w.get("workout_type", "easy")
-        pace = int(w.get("target_pace_seconds", 480))
+        try:
+            dist = float(w.get("distance_km") or 0)
+            pace = int(w.get("target_pace_seconds") or 480)
+        except (TypeError, ValueError):
+            continue  # bozuk satır planı düşürmesin
+        w_type = w.get("workout_type") if w.get("workout_type") in ("easy", "tempo", "interval", "long") else "easy"
         duration = calculate_duration(pace, dist)
 
         final_workout_objects.append({
