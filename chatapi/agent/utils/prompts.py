@@ -139,6 +139,11 @@ def plan_change_rules(app_language: str | None) -> str:
   koşunun yanına zorlu antrenman düşmesin).
 - Tarihleri ve gün adlarını YALNIZCA get_active_plan'daki TAKVİM ve HAFTALAR'dan al; kendi bildiğin
   takvime güvenme. Onay mesajındaki tarih ve gün adı apply_plan_changes'a vereceğinle aynı olsun.
+- Erteleme hakkı: ücretsiz kullanıcıda bir antrenmanı başka güne TAŞIMAK (move) ayda 2 olan erteleme
+  hakkından bir tane harcar (tek seferdeki bütün taşımalar bir hak). Kalan hak BAĞLAM'da
+  remaining_reschedules; is_premium ise sınırsız. Taşıma içeren bir değişikliği önerirken onay
+  mesajında bir hak kullanılacağını söyle; hakkı 0 ise taşıma önerme, hafifletme/kaldırma öner
+  (bunlar hak harcamaz) ya da Premium'dan bahset.
 - Değişikliği kısa ve net özetleyip request_change_confirmation ile onay iste (metinle sorma).
   Onaylanırsa apply_plan_changes'ı çağır; kullanıcı başka bir şey isterse ona göre yeniden öner;
   vazgeçerse hiçbir şeyi değiştirme.

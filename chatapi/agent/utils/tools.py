@@ -612,6 +612,12 @@ async def apply_plan_changes(changes: List[PlanChange], config: RunnableConfig) 
         ]
     }
     res = await call_api("POST", f"/programs/{program['id']}/apply_changes/", config, data=payload)
+    if "error" in res and "reschedule_limit" in str(res["error"]):
+        return (
+            "HATA: Kullanıcının bu ayki erteleme hakkı (2/2) doldu; taşıma yapılmadı, hiçbir şey "
+            "değişmedi. Bunu nazikçe söyle: taşıma yerine o günü hafifletebilir ya da kaldırabilirsin "
+            "(bunlar hak harcamaz) veya Premium'la sınırsız taşıyabilir."
+        )
     if "error" in res:
         logger.warning("apply_changes reddedildi: %s", res["error"])
         return (
@@ -621,7 +627,12 @@ async def apply_plan_changes(changes: List[PlanChange], config: RunnableConfig) 
     return (
         f"✅ Plan güncellendi: {res.get('moved_or_updated', 0)} antrenman değişti, "
         f"{res.get('removed', 0)} kaldırıldı, {res.get('added', 0)} eklendi. Plan bitişi: {res.get('end_date')}. "
-        "Kullanıcıya ne değiştiğini tek kısa paragrafla söyle."
+        + (
+            f"Bir erteleme hakkı kullanıldı; bu ay {res.get('remaining_reschedules')} hak kaldı. "
+            if res.get("used_reschedule")
+            else ""
+        )
+        + "Kullanıcıya ne değiştiğini tek kısa paragrafla söyle."
     )
 
 

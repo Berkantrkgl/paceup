@@ -141,3 +141,27 @@ class ApplyChangesTests(APITestCase):
         self.assertEqual(res.status_code, 404)
         self.plan.status = "inactive"; self.plan.save()
         self.assertEqual(self.post([{"action": "remove", "workout_id": str(self.easy.id)}]).status_code, 400)
+
+
+class ApplyChangesRescheduleLimitTests(ApplyChangesTests):
+    """Taşıma ücretsiz kullanıcının aylık erteleme hakkından düşer (bir istek = bir hak)."""
+
+    def test_move_uses_one_reschedule_and_limit_blocks(self):
+        self.user.is_premium = False
+        self.user.save()
+        start = self.user.get_remaining_reschedules()
+        move = lambda n: {"action": "move", "workout_id": str(self.long.id), "date": self.d(n).isoformat()}
+        self.assertEqual(self.post([move(7), {"action": "update", "workout_id": str(self.easy.id), "distance_km": 4}]).status_code, 200)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.get_remaining_reschedules(), start - 1)
+        # hafifletme hak harcamaz
+        self.assertEqual(self.post([{"action": "update", "workout_id": str(self.easy.id), "distance_km": 3}]).status_code, 200)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.get_remaining_reschedules(), start - 1)
+        self.user.reschedules_used_this_month = 2
+        self.user.save()
+        res = self.post([move(8)])
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.data["code"], "reschedule_limit")
+        self.long.refresh_from_db()
+        self.assertEqual(self.long.scheduled_date, self.d(7))

@@ -204,7 +204,19 @@ class ProgramViewSet(viewsets.ModelViewSet):
         except (ValueError, TypeError) as e:
             return Response({"error": str(e)}, status=400)
 
+        # Taşıma, uygulamadaki "Kaydır" gibi ücretsiz kullanıcının aylık erteleme hakkından
+        # düşer (bir istek = bir hak; sahibin kararı). Hafifletme / kaldırma / ekleme düşmez.
+        moves = any(c.get("action") == "move" for c in changes)
+        user = request.user
+        if moves and not user.is_premium and user.get_remaining_reschedules() <= 0:
+            return Response({
+                "error": "Bu ayki erteleme hakkı (2/2) doldu; taşıma yapılamadı.",
+                "code": "reschedule_limit",
+            }, status=403)
+
         with transaction.atomic():
+            if moves:
+                user.use_reschedule()
             if removed:
                 Workout.objects.filter(id__in=removed, program=program).delete()
             for w in touched.values():
@@ -224,6 +236,8 @@ class ProgramViewSet(viewsets.ModelViewSet):
             "removed": len(removed),
             "added": len(added),
             "end_date": program.end_date.isoformat(),
+            "used_reschedule": moves and not user.is_premium,
+            "remaining_reschedules": None if user.is_premium else user.get_remaining_reschedules(),
         })
 
     @action(detail=False, methods=['post'], url_path='create_ai_plan')
