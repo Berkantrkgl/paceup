@@ -119,12 +119,37 @@ async def agent(state: State, config, writer: StreamWriter):
         )
 
     sys_msg = SystemMessage(content=formatted_sys_prompt)
-    messages_for_llm = [sys_msg] + messages
+    messages_for_llm = [sys_msg] + with_cache_point(messages)
 
     logger.debug("Agent loop: %d messages", len(messages_for_llm))
 
     response = await llm_with_tools.ainvoke(messages_for_llm, config)
     return {"messages": [response]}
+
+
+CACHE_POINT = {"cachePoint": {"type": "default"}}
+
+
+def with_cache_point(messages: list) -> list:
+    """Son mesajın sonuna Bedrock önbellek noktası ekler (durumdaki mesaj değişmez).
+
+    Araçlar + sistem istemi + geçmiş bir sonraki adımda önbellekten okunur (~%10 fiyat);
+    bir form akışı 6–7 adım sürüyor ve her adım bütün geçmişi yeniden gönderiyordu.
+    Önek Haiku'nun alt sınırından (~4k token) kısaysa Bedrock sessizce önbelleklemez.
+    """
+    if not messages:
+        return messages
+    last = messages[-1]
+    content = last.content
+    if isinstance(content, str):
+        blocks = [{"type": "text", "text": content}] if content.strip() else []
+    elif isinstance(content, list):
+        blocks = list(content)
+    else:
+        return messages
+    if not blocks:
+        return messages
+    return messages[:-1] + [last.model_copy(update={"content": blocks + [CACHE_POINT]})]
 
 
 def route_tools(state: State) -> Literal["backend_tools", "ui_tools", "END"]:
