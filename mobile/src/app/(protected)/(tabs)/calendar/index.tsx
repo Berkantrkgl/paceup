@@ -287,8 +287,8 @@ export default function CalendarScreen() {
     });
 
   const askMakeUp = (w: Workout) =>
-    router.push({
-      pathname: "/(protected)/(tabs)/plans/chatbot",
+    router.navigate({
+      pathname: "/(protected)/(tabs)/plans",
       params: {
         prefill: t("pacerPrompts.makeUp", {
           day: new Intl.DateTimeFormat(intlLocale(), {
@@ -399,7 +399,7 @@ export default function CalendarScreen() {
             <Button
               label={t("home.noPlanCta")}
               icon="bubble.left.and.text.bubble.right.fill"
-              onPress={() => router.push("/(protected)/(tabs)/plans/chatbot")}
+              onPress={() => router.navigate("/(protected)/(tabs)/plans")}
             />
           </View>
         ) : (

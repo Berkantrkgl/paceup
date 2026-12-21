@@ -1,9 +1,11 @@
 import { useTheme } from "@/theme/ThemeContext";
 import { Stack } from "expo-router";
+import { useTranslation } from "react-i18next";
 import React from "react";
 
-const _layout = () => {
+const PlansLayout = () => {
   const { colors } = useTheme();
+  const { t } = useTranslation();
   return (
     <Stack
       screenOptions={{
@@ -29,20 +31,16 @@ const _layout = () => {
       <Stack.Screen
         name="plan_details"
         options={{
-          title: "Plan Detayı",
-          headerBackTitle: "Geri",
+          // Başlık içerikte (Title 1); çubukta yalnızca geri
+          title: "",
+          headerBackTitle: t("plans.title"),
+          headerTintColor: colors.accent,
         }}
       />
 
-      <Stack.Screen
-        name="chatbot"
-        options={{
-          title: "AI Koşu Koçu",
-          headerBackTitle: "Geri",
-        }}
-      />
+      <Stack.Screen name="chatbot" options={{ headerShown: false }} />
     </Stack>
   );
 };
 
-export default _layout;
+export default PlansLayout;

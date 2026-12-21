@@ -37,6 +37,9 @@ export type Program = {
   start_date: string;
   end_date: string;
   duration_weeks: number;
+  /** Koşu günleri, 0 = pazartesi */
+  running_days?: number[];
+  created_at?: string;
   status: "active" | "completed" | "archived" | string;
   total_workouts_count: number;
   completed_workouts_count: number;

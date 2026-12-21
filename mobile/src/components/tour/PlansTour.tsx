@@ -36,11 +36,11 @@ type TourStep = {
 
 const STEPS: TourStep[] = [
   {
-    text: "Buradan yapay zeka koçunla konuşarak\nyeni bir antrenman planı oluşturabilirsin.",
+    text: "Buradan koçun Pacer'la konuşarak\nyeni bir antrenman planı kurabilirsin.",
     target: "chatbot",
   },
   {
-    text: "Oluşturduğun planlar burada listelenecek.\nBirden fazla plan oluşturabilirsin.",
+    text: "Kurduğun planlar sohbette kalır;\neskileri Geçmiş planlar'da.",
     target: "planList",
   },
 ];

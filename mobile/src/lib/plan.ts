@@ -190,3 +190,37 @@ export function previewReschedule(
   }, "");
   return { moves, newEndKey };
 }
+
+/**
+ * İki yerel tarih arası, tekrarsız: "7–13 Eyl", "7 Eyl – 1 Kas 2026", "28 Ara 2026 – 4 Oca 2027".
+ * Hermes'te formatRange olmayabilir; ay/yıl tekrarı elle düşürülür (ay adının yeri dile göre).
+ */
+export function formatDateRange(
+  locale: string,
+  startKey: string,
+  endKey: string,
+  withYear = false,
+): string {
+  const a = fromDateKey(startKey);
+  const b = fromDateKey(endKey);
+  const sameYear = a.getFullYear() === b.getFullYear();
+  const sameMonth = sameYear && a.getMonth() === b.getMonth();
+  const f = (o: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(locale, o);
+  const year = withYear ? { year: "numeric" as const } : null;
+  if (sameMonth) {
+    const month = f({ month: "short" }).format(b);
+    const tail = withYear ? ` ${b.getFullYear()}` : "";
+    // Türkçe ay sona gelir ("7–13 Eyl"), İngilizce başa ("Sep 7–13")
+    return locale.startsWith("tr")
+      ? `${a.getDate()}–${b.getDate()} ${month}${tail}`
+      : `${month} ${a.getDate()}–${b.getDate()}${withYear ? `, ${b.getFullYear()}` : ""}`;
+  }
+  const left = f({
+    day: "numeric",
+    month: "short",
+    ...(withYear && !sameYear ? year : null),
+  }).format(a);
+  const right = f({ day: "numeric", month: "short", ...year }).format(b);
+  return `${left} – ${right}`;
+}

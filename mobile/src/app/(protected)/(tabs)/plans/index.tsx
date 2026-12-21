@@ -1,674 +1,703 @@
-import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
-import { router, useFocusEffect } from "expo-router";
-import React, { useCallback, useContext, useRef, useState } from "react";
+// Planlama: Pacer'la tek sohbet. Planlar sohbetin ürünü; kurulduğu yerde kart olarak
+// durur, eskileri sohbetin başındaki "Geçmiş planlar" yığınında.
+
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
+  ActionSheetIOS,
   Alert,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Text,
+  FlatList,
+  KeyboardAvoidingView,
+  LayoutAnimation,
+  StyleSheet,
+  TextInput,
   View,
 } from "react-native";
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeInDown,
+  LinearTransition,
+  useReducedMotion,
+} from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useTranslation } from "react-i18next";
 
+import {
+  NoticeRow,
+  PACER_INDENT,
+  PacerGreeting,
+  PacerLine,
+  TypingRow,
+  UserBubble,
+  WorkingRow,
+} from "@/components/chat/ChatRows";
+import { Composer } from "@/components/chat/Composer";
+import { usePacerChat } from "@/components/chat/usePacerChat";
+import { AvailabilityTool } from "@/components/chat/tools/AvailabilityTool";
+import { PlanConfirmationTool } from "@/components/chat/tools/PlanConfirmationTool";
+import { ProgramSetupTool } from "@/components/chat/tools/ProgramSetupTool";
+import { RunnerProfileTool } from "@/components/chat/tools/RunnerProfileTool";
+import { PlanCard } from "@/components/plans/PlanCard";
+import { PlanHistoryFold } from "@/components/plans/PlanHistoryFold";
 import { PlansTour } from "@/components/tour/PlansTour";
-import { API_URL } from "@/constants/Config";
-import { useTheme } from "@/theme/ThemeContext";
-import { useThemedStyles } from "@/theme/useThemedStyles";
-import type { Theme } from "@/theme/tokens";
-import { AuthContext } from "@/utils/authContext";
+import { AppText } from "@/components/ui/AppText";
+import { Chip } from "@/components/ui/Chip";
 import { PaceSpinner } from "@/components/ui/PaceSpinner";
+import { API_URL } from "@/constants/Config";
+import { intlLocale } from "@/i18n";
+import { toDateKey, type Program } from "@/lib/workouts";
+import { useTheme } from "@/theme/ThemeContext";
+import { motion, type Theme } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/useThemedStyles";
+import type { ChatMessage } from "@/types/plans";
+import { AuthContext } from "@/utils/authContext";
 
-const PlansScreen = () => {
-  const { getValidToken, refreshUserData } = useContext(AuthContext);
-  const { colors } = useTheme();
+/** Ücretsiz hakkın bu kadarı kalınca girişin üstünde sessiz bir satır belirir. */
+const QUOTA_WARNING_TOKENS = 10000;
+const EASE = Easing.bezier(...motion.easing);
+/** Yeni satır kompozerden yükselerek gelir; Reduce Motion açıksa Reanimated atlar. */
+const ENTER = FadeInDown.duration(motion.duration.base + 50).easing(EASE);
+/** Aynı satır biçim değiştirince (yazıyor → metin, form → yanıt) yerinde belirir. */
+const SWAP = FadeIn.duration(motion.duration.base);
+/**
+ * Satırların yeri değişince (yeni mesaj, akan metnin yeni satırı) kayarak gider:
+ * sıçrama yok. Akış sırasında her tikte yeniden başlar; kısa tutulur.
+ */
+const GLIDE = LinearTransition.duration(motion.duration.fast + 30).easing(EASE);
+
+/**
+ * Satırın canlandırma anahtarı: içeriği biçim değiştirince (yazıyor → metin,
+ * form → yanıt balonu) satır yeniden girer.
+ */
+function animKeyOf(item: Item): string {
+  if (item.kind !== "msg") return item.key;
+  const m = item.msg;
+  if (m.sender === "ai" && (m.text ?? "").trim()) return `${item.key}:text`;
+  if (m.sender === "tool_widget" && m.toolData?.submitted)
+    return `${item.key}:answer`;
+  return item.key;
+}
+
+/** Hiçbir şey çizmeyecek mesaj listeye girmez (FlatList boşluğu yine de bırakırdı). */
+function shows(m: ChatMessage): boolean {
+  if (m.sender === "ai") return !!(m.text ?? "").trim() || !!m.isStreaming;
+  if (m.sender === "system_info") return !m.done;
+  if (m.sender === "notice") return !!m.notice;
+  return true;
+}
+
+type Item =
+  | { key: string; kind: "header" }
+  | { key: string; kind: "history" }
+  | { key: string; kind: "divider"; label: string }
+  | { key: string; kind: "lead"; text: string }
+  | { key: string; kind: "plan"; program: Program; inThread: boolean }
+  | { key: string; kind: "greeting" }
+  | { key: string; kind: "loadError" }
+  | { key: string; kind: "msg"; msg: ChatMessage; continued?: boolean };
+
+/** Pacer'ın konuştuğu satırlar: arka arkaya gelenler tek blok gibi çizilir. */
+function isPacerItem(item: Item): boolean {
+  if (item.kind === "greeting") return true;
+  if (item.kind !== "msg") return false;
+  const s = item.msg.sender;
+  return s === "ai" || s === "system_info" || s === "notice";
+}
+
+export default function PlansScreen() {
+  const { t } = useTranslation();
+  const { user, getValidToken } = useContext(AuthContext);
+  const { colors, theme } = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const [userPlans, setUserPlans] = useState<any[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const chatbotRef = useRef<View>(null);
-  const planListRef = useRef<View>(null);
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const reducedMotion = useReducedMotion();
+  const { prefill } = useLocalSearchParams<{ prefill?: string }>();
 
-  const fetchPlans = async () => {
-    const validToken = await getValidToken();
-    if (!validToken) return;
+  const [programs, setPrograms] = useState<Program[]>([]);
+  const [load, setLoad] = useState<"loading" | "ready" | "error">("loading");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [freshPlanId, setFreshPlanId] = useState<string | null>(null);
+
+  const programsRef = useRef<Program[]>([]);
+  const listRef = useRef<FlatList<Item>>(null);
+  const inputRef = useRef<TextInput>(null);
+  const composerRef = useRef<View>(null);
+  const planAnchorRef = useRef<View>(null);
+  /** Açılışta zaten var olan satırlar canlandırılmaz (saklanan sohbet geri gelirken). */
+  const initialKeys = useRef<Set<string> | null>(null);
+
+  const todayKey = toDateKey(new Date());
+
+  // ─── Planlar ─────────────────────────────────────────────
+  const fetchPrograms = useCallback(async (): Promise<Program[] | null> => {
     try {
-      const response = await fetch(`${API_URL}/programs/`, {
-        headers: { Authorization: `Bearer ${validToken}` },
+      const token = await getValidToken();
+      if (!token) throw new Error("token");
+      const res = await fetch(`${API_URL}/programs/`, {
+        headers: { Authorization: `Bearer ${token}` },
       });
-      if (response.ok) {
-        const data = await response.json();
-        const plansArray = Array.isArray(data) ? data : data.results || [];
-        setUserPlans(plansArray);
-      }
-    } catch (error) {
-      console.log("Fetch plans error:", error);
-    } finally {
-      setIsLoading(false);
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      const list: Program[] = Array.isArray(data) ? data : (data.results ?? []);
+      programsRef.current = list;
+      setPrograms(list);
+      setLoad("ready");
+      return list;
+    } catch {
+      // Planlar daha önce geldiyse eldekiler kalır
+      setLoad((l) => (l === "ready" ? l : "error"));
+      return null;
     }
-  };
+  }, [getValidToken]);
 
   useFocusEffect(
     useCallback(() => {
-      fetchPlans();
-    }, []),
+      fetchPrograms();
+    }, [fetchPrograms]),
   );
 
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await fetchPlans();
-    if (refreshUserData) await refreshUserData();
-    setRefreshing(false);
-  };
+  /** Pacer plan aracını çalıştırdı: planları yenile, yeni kurulanı bul. */
+  const onPlanMaybeCreated = useCallback(async () => {
+    const before = new Set(programsRef.current.map((p) => p.id));
+    const list = await fetchPrograms();
+    const created = list?.find((p) => !before.has(p.id));
+    if (!created) return null;
+    setFreshPlanId(created.id);
+    return created.id;
+  }, [fetchPrograms]);
 
-  const handleOpenDetails = (plan: any) => {
+  const chat = usePacerChat({
+    userId: user?.id ? String(user.id) : null,
+    onPlanMaybeCreated,
+  });
+
+  // Ana Sayfa ve Takvim'deki hazır sorular girişi doldurur; gönderen yine kullanıcıdır
+  useEffect(() => {
+    if (!prefill) return;
+    setDraft(prefill);
+    router.setParams({ prefill: undefined });
+  }, [prefill, router]);
+
+  // ─── Eylemler ────────────────────────────────────────────
+  const openPremium = () =>
     router.push({
-      pathname: "/(protected)/(tabs)/plans/plan_details",
-      params: { planId: plan.id },
+      pathname: "/(protected)/premium",
+      params: { reason: "token_limit" },
     });
+
+  const scrollToNewest = () =>
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+
+  const send = (text: string) => {
+    scrollToNewest();
+    chat.send(text);
   };
 
-  const handleActivatePlan = (plan: any) => {
-    Alert.alert("Planı Aktifleştir", `"${plan.title}" aktif edilsin mi?`, [
-      { text: "Vazgeç", style: "cancel" },
+  const sendDraft = () => {
+    if (!draft.trim()) return;
+    send(draft);
+    setDraft("");
+  };
+
+  const startNewChat = () => {
+    Alert.alert(t("plans.newChatConfirmTitle"), t("plans.newChatConfirmBody"), [
+      { text: t("common.cancel"), style: "cancel" },
       {
-        text: "Evet",
-        onPress: async () => {
-          setIsLoading(true);
-          try {
-            const validToken = await getValidToken();
-            if (!validToken) return;
-            const res = await fetch(
-              `${API_URL}/programs/${plan.id}/activate/`,
+        text: t("plans.newChatConfirm"),
+        onPress: () => {
+          chat.startNew();
+          setDraft("");
+          setFreshPlanId(null);
+        },
+      },
+    ]);
+  };
+
+  const toggleHistory = () => {
+    if (!reducedMotion) {
+      LayoutAnimation.configureNext(
+        LayoutAnimation.create(
+          theme.motion.duration.base,
+          LayoutAnimation.Types.easeOut,
+          LayoutAnimation.Properties.opacity,
+        ),
+      );
+    }
+    setHistoryOpen((o) => !o);
+  };
+
+  const openPlan = (p: Program) => {
+    if (p.status === "active") {
+      // Aktif planın tam görünümü Takvim: planın şekli ve ay
+      router.navigate("/(protected)/(tabs)/calendar");
+    } else {
+      router.push({
+        pathname: "/(protected)/(tabs)/plans/plan_details",
+        params: { planId: p.id, activeTitle: active?.title ?? "" },
+      });
+    }
+  };
+
+  const planRequest = async (
+    p: Program,
+    method: "POST" | "PATCH" | "DELETE",
+    path: string,
+    body?: object,
+  ) => {
+    try {
+      const token = await getValidToken();
+      if (!token) throw new Error("token");
+      const res = await fetch(`${API_URL}/programs/${p.id}/${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(body ? { "Content-Type": "application/json" } : null),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      await fetchPrograms();
+    } catch {
+      Alert.alert(t("plans.actionError"));
+    }
+  };
+
+  const planOptions = (p: Program) => {
+    const active = p.status === "active";
+    const options = [
+      active ? t("plans.archive") : t("plans.activate"),
+      t("plans.delete"),
+      t("common.cancel"),
+    ];
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: p.title,
+        options,
+        destructiveButtonIndex: 1,
+        cancelButtonIndex: 2,
+        userInterfaceStyle: theme.name,
+      },
+      (index) => {
+        if (index === 0 && active) {
+          // Aktif plan gidince Ana Sayfa ve Takvim boşalır: önce sorulur
+          Alert.alert(
+            t("plans.archiveConfirm", { title: p.title }),
+            t("plans.archiveConfirmBody"),
+            [
+              { text: t("common.cancel"), style: "cancel" },
               {
-                method: "POST",
-                headers: {
-                  Authorization: `Bearer ${validToken}`,
-                },
+                text: t("plans.archive"),
+                onPress: () =>
+                  planRequest(p, "PATCH", "", { status: "inactive" }),
               },
-            );
-            if (res.ok) {
-              await fetchPlans();
-            } else {
-              Alert.alert(
-                "Hata",
-                "Plan aktifleştirilemedi. Lütfen tekrar dene.",
-              );
-            }
-          } catch {
-            Alert.alert(
-              "Bağlantı Hatası",
-              "İnternet bağlantını kontrol edip tekrar dene.",
-            );
-          } finally {
-            setIsLoading(false);
-          }
-        },
+            ],
+          );
+        } else if (index === 0) {
+          Alert.alert(
+            t("plans.activate"),
+            t("plans.activateConfirm", { title: p.title }),
+            [
+              { text: t("common.cancel"), style: "cancel" },
+              {
+                text: t("plans.activate"),
+                onPress: () => planRequest(p, "POST", "activate/"),
+              },
+            ],
+          );
+        } else if (index === 1) {
+          Alert.alert(
+            t("plans.delete"),
+            t("plans.deleteConfirm", { title: p.title }),
+            [
+              { text: t("common.cancel"), style: "cancel" },
+              {
+                text: t("plans.delete"),
+                style: "destructive",
+                onPress: () => planRequest(p, "DELETE", ""),
+              },
+            ],
+          );
+        }
       },
-    ]);
+    );
   };
 
-  const handleDeactivatePlan = (plan: any) => {
-    Alert.alert("Durdur", "Bu plan arşive kaldırılsın mı?", [
-      { text: "Vazgeç", style: "cancel" },
-      {
-        text: "Evet",
-        onPress: async () => {
-          setIsLoading(true);
-          try {
-            const validToken = await getValidToken();
-            if (!validToken) return;
-            const res = await fetch(`${API_URL}/programs/${plan.id}/`, {
-              method: "PATCH",
-              headers: {
-                Authorization: `Bearer ${validToken}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({ status: "inactive" }),
-            });
-            if (res.ok) {
-              await fetchPlans();
-            } else {
-              Alert.alert("Hata", "Plan arşivlenemedi. Lütfen tekrar dene.");
+  // ─── Sohbetin satırları ──────────────────────────────────
+  const byId = useMemo(
+    () => new Map(programs.map((p) => [p.id, p])),
+    [programs],
+  );
+  const active = programs.find((p) => p.status === "active") ?? null;
+  const past = useMemo(
+    () =>
+      programs
+        .filter((p) => p.status !== "active")
+        .sort((a, b) => b.start_date.localeCompare(a.start_date)),
+    [programs],
+  );
+
+  const items = useMemo<Item[]>(() => {
+    const out: Item[] = [{ key: "header", kind: "header" }];
+    if (load === "error") out.push({ key: "loadError", kind: "loadError" });
+    if (past.length) out.push({ key: "history", kind: "history" });
+
+    const threadPlanIds = new Set(
+      chat.messages.filter((m) => m.sender === "plan").map((m) => m.planId),
+    );
+    // Aktif plan bu sohbette kurulmadıysa (eski ya da süresi dolmuş sohbet) başta durur
+    if (active && !threadPlanIds.has(active.id)) {
+      // Kart, kurulduğu günün ayıracının altında, Pacer'ın satırına asılı durur:
+      // ekranın başında bir pano kutusu değil, önceki sohbetin çıktısı
+      if (active.created_at) {
+        out.push({
+          key: "activeDivider",
+          kind: "divider",
+          label: new Intl.DateTimeFormat(intlLocale(), {
+            day: "numeric",
+            month: "long",
+          }).format(new Date(active.created_at)),
+        });
+      }
+      out.push({
+        key: "activeLead",
+        kind: "lead",
+        text: t("plans.activeLead"),
+      });
+      out.push({
+        key: `plan-${active.id}`,
+        kind: "plan",
+        program: active,
+        inThread: true,
+      });
+    }
+
+    if (chat.loaded && load !== "loading") {
+      out.push({ key: "greeting", kind: "greeting" });
+    }
+    for (const msg of chat.messages) {
+      if (msg.sender === "plan") {
+        const program = msg.planId ? byId.get(msg.planId) : undefined;
+        // Silinmiş plan sohbette iz bırakmaz
+        if (program)
+          out.push({ key: msg.id, kind: "plan", program, inThread: true });
+      } else if (shows(msg)) {
+        out.push({ key: msg.id, kind: "msg", msg });
+      }
+    }
+    // Önceki satır da Pacer'ınsa bu satır onun devamı: disk yok, aralık dar
+    for (let i = 1; i < out.length; i++) {
+      const item = out[i];
+      if (item.kind === "msg" && isPacerItem(item) && isPacerItem(out[i - 1])) {
+        out[i] = { ...item, continued: true };
+      }
+    }
+    return out;
+  }, [load, past.length, active, chat.loaded, chat.messages, byId, t]);
+
+  // Ters liste: en yeni satır en altta ve listenin başı. Kısa sohbet yine üstten
+  // başlar (contentContainer flexGrow + flex-end, ters çevrilmiş eksende).
+  const reversed = useMemo(() => [...items].reverse(), [items]);
+  if (initialKeys.current === null && chat.loaded && load !== "loading") {
+    initialKeys.current = new Set(items.map(animKeyOf));
+  }
+
+  // ─── Çizim ───────────────────────────────────────────────
+  const firstName = user?.first_name?.trim() || "";
+  const hasMessages = chat.messages.length > 0;
+  const greetingChips = hasMessages
+    ? undefined
+    : [
+        programs.length
+          ? {
+              label: t("plans.chipNewGoal"),
+              onPress: () => send(t("plans.promptNewGoal")),
             }
-          } catch {
-            Alert.alert(
-              "Bağlantı Hatası",
-              "İnternet bağlantını kontrol edip tekrar dene.",
-            );
-          } finally {
-            setIsLoading(false);
-          }
-        },
-      },
-    ]);
-  };
+          : {
+              label: t("plans.chipNewPlan"),
+              onPress: () => send(t("plans.promptNewPlan")),
+            },
+        { label: t("plans.chipAsk"), onPress: () => inputRef.current?.focus() },
+      ];
 
-  const handleDeletePlan = (planId: string) => {
-    Alert.alert("Sil", "Bu plan tamamen silinecek?", [
-      { text: "İptal" },
-      {
-        text: "Sil",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            const validToken = await getValidToken();
-            if (!validToken) return;
-            const res = await fetch(`${API_URL}/programs/${planId}/`, {
-              method: "DELETE",
-              headers: {
-                Authorization: `Bearer ${validToken}`,
-              },
-            });
-            if (res.ok) {
-              setUserPlans((prev) => prev.filter((p) => p.id !== planId));
-            } else {
-              Alert.alert("Hata", "Plan silinemedi. Lütfen tekrar dene.");
-            }
-          } catch {
-            Alert.alert(
-              "Bağlantı Hatası",
-              "İnternet bağlantını kontrol edip tekrar dene.",
-            );
-          }
-        },
-      },
-    ]);
-  };
-
-  const activePlans = userPlans.filter((p) => p.status === "active");
-  const archivedPlans = userPlans.filter((p) => p.status !== "active");
-
-  const renderActivePlan = (plan: any) => {
-    const progress =
-      Math.round(
-        (plan.completed_workouts_count / plan.total_workouts_count) * 100,
-      ) || 0;
-
-    return (
-      <Pressable
-        key={plan.id}
-        onPress={() => handleOpenDetails(plan)}
-        style={({ pressed }) => [
-          styles.activePlanCard,
-          pressed && { opacity: 0.85, transform: [{ scale: 0.98 }] },
-        ]}
-      >
-        {/* Header */}
-        <View style={styles.activePlanHeader}>
-          <View style={styles.activeBadge}>
-            <Ionicons name="flash" size={12} color={colors.success} />
-            <Text style={styles.activeBadgeText}>Aktif</Text>
-          </View>
-          <View style={styles.weekBadge}>
-            <Text style={styles.weekBadgeText}>
-              Hafta {plan.current_week || 1} / {plan.duration_weeks || "—"}
-            </Text>
-          </View>
-        </View>
-
-        {/* Title */}
-        <Text style={styles.activePlanTitle}>{plan.title}</Text>
-        {plan.description ? (
-          <Text style={styles.activePlanDesc} numberOfLines={2}>
-            {plan.description}
-          </Text>
-        ) : null}
-
-        {/* Progress */}
-        <View style={styles.progressSection}>
-          <View style={styles.progressRow}>
-            <Text style={styles.progressPercent}>%{progress}</Text>
-            <Text style={styles.progressLabel}>
-              {plan.completed_workouts_count || 0} /{" "}
-              {plan.total_workouts_count || 0} antrenman
-            </Text>
-          </View>
-          <View style={styles.progressBarBg}>
-            <LinearGradient
-              colors={[colors.accent, colors.secondary]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={[
-                styles.progressBarFill,
-                { width: `${Math.min(progress, 100)}%` },
-              ]}
-            />
-          </View>
-        </View>
-
-        {/* Action */}
-        <Pressable
-          style={styles.activePlanAction}
-          onPress={(e) => {
-            e.stopPropagation?.();
-            handleDeactivatePlan(plan);
-          }}
-        >
-          <Ionicons
-            name="pause-circle-outline"
-            size={16}
-            color={colors.text.secondary}
+  const renderTool = (msg: ChatMessage) => {
+    if (!msg.toolData) return null;
+    const { name, id, submitted, input } = msg.toolData;
+    if (submitted) {
+      return (
+        <UserBubble text={msg.toolData.answer ?? t("questions.answered")} />
+      );
+    }
+    const onSubmit = (data: object, summary: string) => {
+      scrollToNewest();
+      chat.submitTool(id, data, summary);
+    };
+    switch (name.toLowerCase()) {
+      case "request_runner_profile":
+        return (
+          <RunnerProfileTool
+            onSubmit={onSubmit}
+            initialData={{
+              weight: user?.weight ? String(user.weight) : "70",
+              height: user?.height ? String(user.height) : "175",
+              gender: (user as any)?.gender || "male",
+              pace: (user as any)?.current_pace
+                ? Math.floor((user as any).current_pace / 60) +
+                  ":" +
+                  ((user as any).current_pace % 60).toString().padStart(2, "0")
+                : "06:00",
+            }}
           />
-          <Text style={styles.activePlanActionText}>Arşive Kaldır</Text>
-        </Pressable>
-      </Pressable>
-    );
+        );
+      case "request_program_setup":
+        return <ProgramSetupTool onSubmit={onSubmit} />;
+      case "request_availability_preferences":
+        return <AvailabilityTool onSubmit={onSubmit} />;
+      case "request_plan_confirmation":
+        return (
+          <PlanConfirmationTool onSubmit={onSubmit} message={input?.message} />
+        );
+      default:
+        return null;
+    }
   };
 
-  const renderArchivedPlan = (plan: any) => {
-    const progress =
-      Math.round(
-        (plan.completed_workouts_count / plan.total_workouts_count) * 100,
-      ) || 0;
+  const renderItem = ({ item }: { item: Item }) => {
+    switch (item.kind) {
+      case "header":
+        return (
+          <View style={styles.header}>
+            <AppText
+              variant="largeTitle"
+              accessibilityRole="header"
+              style={styles.title}
+            >
+              {t("plans.title")}
+            </AppText>
+          </View>
+        );
+      case "loadError":
+        return (
+          <View style={styles.loadError}>
+            <AppText variant="subhead" color={colors.text.secondary}>
+              {t("home.loadError")}
+            </AppText>
+            <Chip label={t("common.retry")} onPress={() => fetchPrograms()} />
+          </View>
+        );
+      case "history":
+        return (
+          <View ref={planAnchorRef} collapsable={false}>
+            <PlanHistoryFold
+              plans={past}
+              expanded={historyOpen}
+              onToggle={toggleHistory}
+              onOpen={openPlan}
+              onMore={planOptions}
+            />
+          </View>
+        );
+      case "divider":
+        return (
+          <AppText
+            variant="footnote"
+            color={colors.text.secondary}
+            style={styles.divider}
+          >
+            {item.label}
+          </AppText>
+        );
+      case "plan":
+        return (
+          <View
+            ref={
+              !past.length && item.key.startsWith("plan-")
+                ? planAnchorRef
+                : undefined
+            }
+            collapsable={false}
+            style={item.inThread ? styles.indented : null}
+          >
+            <PlanCard
+              program={item.program}
+              todayKey={todayKey}
+              onOpen={() => openPlan(item.program)}
+              onMore={() => planOptions(item.program)}
+              fresh={item.program.id === freshPlanId}
+            />
+          </View>
+        );
+      case "lead":
+        return <PacerGreeting text={item.text} />;
+      case "greeting":
+        return (
+          <PacerGreeting
+            text={
+              programs.length
+                ? t("plans.greetingWithPlan", { name: firstName })
+                : t("plans.greetingNoPlan", { name: firstName })
+            }
+            chips={greetingChips}
+          />
+        );
+      case "msg": {
+        const m = item.msg;
+        if (m.sender === "user") return <UserBubble text={m.text ?? ""} />;
+        if (m.sender === "ai") {
+          if ((m.text ?? "").trim())
+            return <PacerLine text={m.text!} continued={item.continued} />;
+          return m.isStreaming ? (
+            <TypingRow continued={item.continued} />
+          ) : null;
+        }
+        if (m.sender === "system_info")
+          return m.done ? null : <WorkingRow continued={item.continued} />;
+        if (m.sender === "notice" && m.notice) {
+          return (
+            <NoticeRow
+              continued={item.continued}
+              kind={m.notice}
+              onRetry={chat.retry}
+              onPremium={openPremium}
+            />
+          );
+        }
+        // Form kullanıcının yanıt alanı: tam genişlik; yanıtlanınca sağda balon
+        if (m.sender === "tool_widget") return renderTool(m);
+        return null;
+      }
+    }
+  };
 
+  const renderRow = ({ item }: { item: Item }) => {
+    const key = animKeyOf(item);
+    const animate = !initialKeys.current?.has(key);
+    const swapped = key !== item.key;
     return (
-      <Pressable
-        key={plan.id}
-        onPress={() => handleOpenDetails(plan)}
-        style={({ pressed }) => [
-          styles.archivedPlanCard,
-          pressed && { opacity: 0.8 },
-        ]}
+      <Animated.View
+        key={key}
+        entering={animate ? (swapped ? SWAP : ENTER) : undefined}
       >
-        <View style={styles.archivedPlanLeft}>
-          <View style={styles.archivedIconBox}>
-            <Ionicons
-              name="archive-outline"
-              size={18}
-              color={colors.text.secondary}
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.archivedPlanTitle} numberOfLines={1}>
-              {plan.title}
-            </Text>
-            <Text style={styles.archivedPlanMeta}>%{progress} tamamlandı</Text>
-          </View>
-        </View>
-        <View style={styles.archivedActions}>
-          <Pressable
-            onPress={(e) => {
-              e.stopPropagation?.();
-              handleActivatePlan(plan);
-            }}
-            hitSlop={8}
-          >
-            <Ionicons
-              name="play-circle-outline"
-              size={22}
-              color={colors.accent}
-            />
-          </Pressable>
-          <Pressable
-            onPress={(e) => {
-              e.stopPropagation?.();
-              handleDeletePlan(plan.id);
-            }}
-            hitSlop={8}
-          >
-            <Ionicons name="trash-outline" size={20} color={colors.danger} />
-          </Pressable>
-        </View>
-      </Pressable>
+        {renderItem({ item })}
+      </Animated.View>
     );
   };
+
+  const composerMode = chat.activeToolId
+    ? "tool"
+    : chat.isTyping
+      ? "waiting"
+      : "ready";
+  const quotaLow =
+    chat.canUseChat &&
+    !user?.is_premium &&
+    chat.remainingTokens !== null &&
+    chat.remainingTokens < QUOTA_WARNING_TOKENS;
 
   return (
-    <View style={styles.container}>
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={colors.accent}
+    <View style={styles.screen}>
+      <KeyboardAvoidingView style={styles.screen} behavior="padding">
+        {!chat.loaded || load === "loading" ? (
+          <View style={[styles.loading, { paddingTop: insets.top }]}>
+            <PaceSpinner size="large" color={colors.text.secondary} />
+          </View>
+        ) : (
+          <Animated.FlatList
+            ref={listRef}
+            inverted
+            itemLayoutAnimation={reducedMotion ? undefined : GLIDE}
+            data={reversed}
+            keyExtractor={(i) => i.key}
+            renderItem={renderRow}
+            // Ters eksende: paddingBottom görünen üst (durum çubuğu), paddingTop görünen alt
+            contentContainerStyle={[
+              styles.content,
+              { paddingBottom: insets.top + theme.space.sm },
+            ]}
+            // Yukarıda okurken yeni içerik gelirse yer kaymaz; en alttaysan takip eder
+            maintainVisibleContentPosition={{
+              minIndexForVisible: 0,
+              autoscrollToTopThreshold: theme.space.xxxl,
+            }}
+            showsVerticalScrollIndicator={false}
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
           />
-        }
-      >
-        {/* HEADER */}
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Planlama</Text>
-          <Text style={styles.headerSubtitle}>
-            Programlarını yönet ve yeni plan oluştur
-          </Text>
-        </View>
+        )}
 
-        {/* AI CREATE BUTTON */}
-        <Pressable
-          ref={chatbotRef}
-          onPress={() => router.push("/(protected)/(tabs)/plans/chatbot")}
-          style={({ pressed }) => [
-            pressed && { opacity: 0.9, transform: [{ scale: 0.98 }] },
-          ]}
-        >
-          <LinearGradient
-            colors={[colors.accent, colors.secondary]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.aiCard}
-          >
-            <View style={styles.aiCardLeft}>
-              <View style={styles.aiIconBox}>
-                <Ionicons
-                  name="sparkles"
-                  size={24}
-                  color={colors.text.inverse}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.aiCardTitle}>Yeni Plan Oluştur</Text>
-                <Text style={styles.aiCardDesc}>
-                  AI koçun sana özel program hazırlasın
-                </Text>
-              </View>
-            </View>
-            <Ionicons
-              name="chevron-forward"
-              size={22}
-              color="rgba(255,255,255,0.6)"
-            />
-          </LinearGradient>
-        </Pressable>
+        <Composer
+          ref={composerRef}
+          inputRef={inputRef}
+          value={draft}
+          onChange={setDraft}
+          onSend={sendDraft}
+          onFocus={scrollToNewest}
+          onNewChat={hasMessages ? startNewChat : undefined}
+          mode={composerMode}
+          quotaLow={quotaLow}
+          blocked={!chat.canUseChat}
+          onPremium={openPremium}
+        />
+      </KeyboardAvoidingView>
 
-        {/* PLAN LIST AREA */}
-        <View ref={planListRef}>
-          {/* ACTIVE PLANS */}
-          {activePlans.length > 0 && (
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Aktif Program</Text>
-              {activePlans.map(renderActivePlan)}
-            </View>
-          )}
-
-          {/* ARCHIVED PLANS */}
-          {archivedPlans.length > 0 && (
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Arşiv</Text>
-              <View style={styles.archivedList}>
-                {archivedPlans.map(renderArchivedPlan)}
-              </View>
-            </View>
-          )}
-
-          {/* EMPTY STATE */}
-          {!isLoading && userPlans.length === 0 && (
-            <View style={styles.emptyState}>
-              <Ionicons name="map-outline" size={48} color={colors.inactive} />
-              <Text style={styles.emptyTitle}>Henüz bir planın yok</Text>
-              <Text style={styles.emptyDesc}>
-                Yapay zeka koçunla tanış ve hedefine uygun programını oluştur.
-              </Text>
-            </View>
-          )}
-        </View>
-
-        <View style={{ height: 40 }} />
-      </ScrollView>
-
-      {isLoading && (
-        <View style={styles.loadingOverlay}>
-          <PaceSpinner size="large" color={colors.accent} />
-        </View>
-      )}
+      {/* Durum çubuğunun arkası opak: kayan sohbet saatin altında görünmez */}
+      <View
+        pointerEvents="none"
+        style={[styles.statusBackdrop, { height: insets.top }]}
+      />
 
       <PlansTour
-        highlightRefs={{
-          chatbot: chatbotRef,
-          planList: planListRef,
-        }}
+        highlightRefs={{ chatbot: composerRef, planList: planAnchorRef }}
       />
     </View>
   );
-};
+}
 
-export default PlansScreen;
-
-const makeStyles = (t: Theme) => {
-  const c = t.colors;
-  return {
-    container: { flex: 1, backgroundColor: c.background },
-    scrollContent: { padding: 20, paddingTop: 70 },
-    loadingOverlay: {
-      ...{
-        position: "absolute" as const,
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-      },
-      backgroundColor: c.overlay,
-      justifyContent: "center" as const,
-      alignItems: "center" as const,
+const makeStyles = (t: Theme) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: t.colors.background },
+    loading: { flex: 1, alignItems: "center", justifyContent: "center" },
+    content: {
+      flexGrow: 1,
+      // Ters listede flex-end görünen üst demek: kısa sohbet başlıktan başlar
+      justifyContent: "flex-end",
+      paddingHorizontal: t.layout.screenPadding,
+      paddingTop: t.space.xl,
+      gap: t.space.lg,
     },
-
-    // HEADER
     header: {
-      marginBottom: 24,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: t.space.md,
     },
-    headerTitle: {
-      color: c.text.primary,
-      fontSize: 28,
-      fontWeight: "800" as const,
-      letterSpacing: 0.3,
+    title: { flexShrink: 1 },
+    divider: {
+      fontWeight: "600",
+      textAlign: "center",
+      marginBottom: -t.space.sm,
     },
-    headerSubtitle: {
-      color: c.text.secondary,
-      fontSize: 14,
-      marginTop: 4,
+    indented: { paddingLeft: PACER_INDENT },
+    loadError: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: t.space.md,
     },
-
-    // AI CARD
-    aiCard: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "space-between" as const,
-      padding: 18,
-      borderRadius: 20,
-      marginBottom: 28,
+    statusBackdrop: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      backgroundColor: t.colors.background,
     },
-    aiCardLeft: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      flex: 1,
-      gap: 14,
-    },
-    aiIconBox: {
-      width: 44,
-      height: 44,
-      borderRadius: 14,
-      backgroundColor: "rgba(255,255,255,0.2)",
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-    },
-    aiCardTitle: {
-      color: c.text.inverse,
-      fontSize: 17,
-      fontWeight: "800" as const,
-    },
-    aiCardDesc: {
-      color: "rgba(255,255,255,0.7)",
-      fontSize: 12,
-      marginTop: 2,
-    },
-
-    // SECTION
-    section: {
-      marginBottom: 24,
-    },
-    sectionTitle: {
-      color: c.text.secondary,
-      fontSize: 13,
-      fontWeight: "700" as const,
-      textTransform: "uppercase" as const,
-      letterSpacing: 1,
-      marginBottom: 12,
-    },
-
-    // ACTIVE PLAN CARD
-    activePlanCard: {
-      backgroundColor: c.surface,
-      borderRadius: 20,
-      padding: 20,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    activePlanHeader: {
-      flexDirection: "row" as const,
-      justifyContent: "space-between" as const,
-      alignItems: "center" as const,
-      marginBottom: 12,
-    },
-    activeBadge: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 4,
-      backgroundColor: c.success + "15",
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      borderRadius: 8,
-    },
-    activeBadgeText: {
-      color: c.success,
-      fontSize: 11,
-      fontWeight: "700" as const,
-    },
-    weekBadge: {
-      backgroundColor: c.surfaceVariant,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      borderRadius: 8,
-    },
-    weekBadgeText: {
-      color: c.text.secondary,
-      fontSize: 11,
-      fontWeight: "600" as const,
-    },
-    activePlanTitle: {
-      color: c.text.primary,
-      fontSize: 19,
-      fontWeight: "700" as const,
-      marginBottom: 4,
-    },
-    activePlanDesc: {
-      color: c.text.secondary,
-      fontSize: 13,
-      lineHeight: 18,
-      marginBottom: 16,
-    },
-
-    // PROGRESS
-    progressSection: {
-      marginBottom: 16,
-    },
-    progressRow: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "space-between" as const,
-      marginBottom: 8,
-    },
-    progressPercent: {
-      color: c.accent,
-      fontSize: 15,
-      fontWeight: "800" as const,
-    },
-    progressLabel: {
-      color: c.text.secondary,
-      fontSize: 12,
-      fontWeight: "500" as const,
-    },
-    progressBarBg: {
-      height: 6,
-      backgroundColor: c.surfaceVariant,
-      borderRadius: 3,
-      overflow: "hidden" as const,
-    },
-    progressBarFill: {
-      height: "100%" as const,
-      borderRadius: 3,
-    },
-
-    // ACTIVE PLAN ACTION
-    activePlanAction: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-      gap: 6,
-      paddingTop: 14,
-      borderTopWidth: 1,
-      borderTopColor: c.border,
-    },
-    activePlanActionText: {
-      color: c.text.secondary,
-      fontSize: 13,
-      fontWeight: "600" as const,
-    },
-
-    // ARCHIVED PLAN
-    archivedList: {
-      backgroundColor: c.surface,
-      borderRadius: 16,
-      borderWidth: 1,
-      borderColor: c.border,
-      overflow: "hidden" as const,
-    },
-    archivedPlanCard: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "space-between" as const,
-      padding: 14,
-      borderBottomWidth: 1,
-      borderBottomColor: c.border,
-    },
-    archivedPlanLeft: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      flex: 1,
-      gap: 12,
-    },
-    archivedIconBox: {
-      width: 36,
-      height: 36,
-      borderRadius: 10,
-      backgroundColor: c.surfaceVariant,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-    },
-    archivedPlanTitle: {
-      color: c.text.primary,
-      fontSize: 14,
-      fontWeight: "600" as const,
-    },
-    archivedPlanMeta: {
-      color: c.text.secondary,
-      fontSize: 11,
-      marginTop: 2,
-    },
-    archivedActions: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 14,
-    },
-
-    // EMPTY STATE
-    emptyState: {
-      alignItems: "center" as const,
-      paddingVertical: 48,
-    },
-    emptyTitle: {
-      color: c.text.primary,
-      fontSize: 18,
-      fontWeight: "700" as const,
-      marginTop: 16,
-    },
-    emptyDesc: {
-      color: c.text.secondary,
-      fontSize: 13,
-      textAlign: "center" as const,
-      marginTop: 6,
-      lineHeight: 20,
-      paddingHorizontal: 40,
-    },
-  } as const;
-};
+  });

@@ -230,8 +230,8 @@ export default function HomeScreen() {
 
   // --- Aksiyonlar ---
   const askPacer = (prefill: string) =>
-    router.push({
-      pathname: "/(protected)/(tabs)/plans/chatbot",
+    router.navigate({
+      pathname: "/(protected)/(tabs)/plans",
       params: { prefill },
     });
 
@@ -525,7 +525,7 @@ function NoPlan({ title, body }: { title: string; body: string }) {
       <Button
         label={t("home.noPlanCta")}
         icon="bubble.left.and.text.bubble.right.fill"
-        onPress={() => router.push("/(protected)/(tabs)/plans/chatbot")}
+        onPress={() => router.navigate("/(protected)/(tabs)/plans")}
       />
     </View>
   );

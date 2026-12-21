@@ -10,6 +10,8 @@ import {
   logoutRevenueCat,
 } from "@/utils/revenuecat";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+
+import { clearThread } from "@/lib/chatThread";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 import * as AppleAuthentication from "expo-apple-authentication";
 import * as Localization from "expo-localization";
@@ -185,6 +187,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   // --- TOKEN MANTIĞI ---
   const logOut = useCallback(async () => {
     await AsyncStorage.multiRemove([ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY]);
+    // Pacer sohbeti telefonda saklanıyor; çıkışta paylaşılan cihazda kalmasın
+    await clearThread();
     await clearPushTokenCache();
     await logoutRevenueCat();
     setToken(null);

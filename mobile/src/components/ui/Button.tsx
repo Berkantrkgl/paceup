@@ -1,6 +1,12 @@
 import { SymbolView, type SFSymbol } from "expo-symbols";
 import React from "react";
-import { Pressable, StyleSheet, View, type ViewStyle } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from "react-native";
 
 import { useTheme } from "@/theme/ThemeContext";
 import type { Theme } from "@/theme/tokens";
@@ -8,6 +14,9 @@ import { useThemedStyles } from "@/theme/useThemedStyles";
 
 import { AppText } from "./AppText";
 import { PaceSpinner } from "./PaceSpinner";
+
+/** Bu yazı ölçeğinden sonra düğme simgesi gösterilmez (AX1 ve üstü). */
+const ICON_MAX_FONT_SCALE = 1.6;
 
 type Props = {
   label: string;
@@ -33,8 +42,17 @@ export function Button({
 }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const fg = kind === "primary" ? colors.white : colors.text.primary;
   const inactive = disabled || loading;
+  // Erişilebilirlik boylarında etiket satıra bölünür: simge ayrı düşmesin, gizlenir
+  const { fontScale } = useWindowDimensions();
+  const showIcon = !!icon && fontScale < ICON_MAX_FONT_SCALE;
+  // Devre dışı birincil düğme soluk turuncu olmaz: nötr dolgu, sönük metin
+  const fg =
+    kind === "primary"
+      ? disabled
+        ? colors.text.disabled
+        : colors.white
+      : colors.text.primary;
 
   return (
     <Pressable
@@ -48,7 +66,7 @@ export function Button({
         styles.base,
         kind === "primary" ? styles.primary : styles.secondary,
         pressed && styles.pressed,
-        disabled && styles.disabled,
+        disabled && (kind === "primary" ? styles.primaryOff : styles.disabled),
         style,
       ]}
     >
@@ -56,15 +74,15 @@ export function Button({
         <PaceSpinner color={fg} accessibilityLabel={label} />
       ) : (
         <View style={styles.row}>
-          {icon ? (
+          {showIcon ? (
             <SymbolView
-              name={icon}
+              name={icon!}
               size={18}
               tintColor={fg}
               weight="semibold"
             />
           ) : null}
-          <AppText variant="headline" color={fg}>
+          <AppText variant="headline" color={fg} style={styles.label}>
             {label}
           </AppText>
         </View>
@@ -91,5 +109,13 @@ const makeStyles = (t: Theme) =>
     },
     pressed: { opacity: 0.8 },
     disabled: { opacity: 0.45 },
-    row: { flexDirection: "row", alignItems: "center", gap: t.space.sm },
+    primaryOff: { backgroundColor: t.colors.surfaceVariant },
+    // Büyük yazıda etiket satıra bölünürse simgeyle birlikte ortada kalır
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: t.space.sm,
+    },
+    label: { flexShrink: 1, textAlign: "center" },
   });

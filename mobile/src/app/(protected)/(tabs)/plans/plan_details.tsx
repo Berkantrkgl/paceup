@@ -1,732 +1,647 @@
-import { API_URL } from "@/constants/Config";
-import { useTheme } from "@/theme/ThemeContext";
-import { useThemedStyles } from "@/theme/useThemedStyles";
-import type { Theme, ThemeColors } from "@/theme/tokens";
-import { AuthContext } from "@/utils/authContext";
-import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams } from "expo-router";
-import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
+// Plan detayı: geçmiş bir planın ne olduğu ve onunla ne yapıldığı; sonra yeniden başlat.
+// Özet (rakamlar, koşu tipleri, haftalık şekil) | Haftalar (çubuklar + açılan hafta satırları).
+
+import SegmentedControl from "@react-native-segmented-control/segmented-control";
+import { SymbolView } from "expo-symbols";
+import { router, useLocalSearchParams } from "expo-router";
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
+  Alert,
   LayoutAnimation,
-  Platform,
   Pressable,
   ScrollView,
-  Text,
-  UIManager,
+  StyleSheet,
   View,
 } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
+import { useTranslation } from "react-i18next";
+
+import { VolumeChart } from "@/components/calendar/VolumeChart";
+import { DayMark } from "@/components/home/WeekStrip";
+import { PlanBars } from "@/components/plans/PlanBars";
+import { planDates } from "@/components/plans/PlanCard";
+import { RestartSheet } from "@/components/plans/RestartSheet";
+import { AppText } from "@/components/ui/AppText";
+import { Button } from "@/components/ui/Button";
+import { Chip } from "@/components/ui/Chip";
 import { PaceSpinner } from "@/components/ui/PaceSpinner";
+import { WORKOUT_SYMBOL } from "@/components/ui/WorkoutTypeMark";
+import { API_URL } from "@/constants/Config";
+import { intlLocale } from "@/i18n";
+import { formatDateRange, isRun, planWeeks, type PlanWeek } from "@/lib/plan";
+import {
+  displayStatus,
+  fromDateKey,
+  toDateKey,
+  type Program,
+} from "@/lib/workouts";
+import { useTheme } from "@/theme/ThemeContext";
+import {
+  opacity,
+  withAlpha,
+  type Theme,
+  type WorkoutType,
+} from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/useThemedStyles";
+import { AuthContext } from "@/utils/authContext";
 
-if (
-  Platform.OS === "android" &&
-  UIManager.setLayoutAnimationEnabledExperimental
-) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
+const RUN_TYPES: WorkoutType[] = ["easy", "tempo", "interval", "long"];
+
+/**
+ * Antrenman başlığı tip adını tekrar ediyorsa ("Tempo", "Hız", "Hafif Koşu") gösterilmez;
+ * "Eşik Temposu", "6×800" gibi bilgi taşıyan başlıklar kalır. TR ve EN adlar.
+ */
+const TYPE_WORDS: Record<WorkoutType, string[]> = {
+  easy: ["hafif", "hafif koşu", "kolay", "kolay koşu", "easy", "easy run"],
+  tempo: ["tempo", "tempo koşusu", "tempo run"],
+  interval: ["interval", "intervals", "hız", "hız antrenmanı", "speed"],
+  long: ["uzun", "uzun koşu", "long", "long run"],
+  rest: ["dinlenme", "rest"],
+};
+function titleAddsInfo(title: string | undefined, type: WorkoutType): boolean {
+  if (!title) return false;
+  const norm = title.trim().toLocaleLowerCase("tr");
+  return !TYPE_WORDS[type]?.includes(norm);
 }
+type ViewMode = "summary" | "weeks";
 
-const DAYS_SHORT = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
-
-const getWorkoutUI = (type: string, c: ThemeColors) => {
-  const t = type?.toLowerCase();
-  if (t === "tempo")
-    return { icon: "speedometer-outline", color: c.danger, label: "Tempo" };
-  if (t === "easy")
-    return { icon: "leaf-outline", color: c.success, label: "Kolay" };
-  if (t === "interval")
-    return { icon: "flash-outline", color: c.warning, label: "İnterval" };
-  if (t === "long")
-    return { icon: "infinite-outline", color: c.info, label: "Uzun" };
-  return { icon: "fitness-outline", color: c.accent, label: "Koşu" };
-};
-
-const getStatusUI = (workout: any, c: ThemeColors) => {
-  if (workout.is_completed)
-    return { icon: "checkmark-circle", color: c.success };
-  if (workout.status === "missed")
-    return { icon: "close-circle", color: c.danger };
-  return { icon: "ellipse-outline", color: c.border };
-};
-
-const formatDate = (dateStr: string) => {
-  const d = new Date(dateStr + "T00:00:00");
-  const day = d.getDate();
-  const months = [
-    "Oca",
-    "Şub",
-    "Mar",
-    "Nis",
-    "May",
-    "Haz",
-    "Tem",
-    "Ağu",
-    "Eyl",
-    "Eki",
-    "Kas",
-    "Ara",
-  ];
-  return {
-    day,
-    month: months[d.getMonth()],
-    weekday: DAYS_SHORT[d.getDay() === 0 ? 6 : d.getDay() - 1],
-  };
-};
-
-const formatShortDate = (dateStr: string) => {
-  const d = new Date(dateStr + "T00:00:00");
-  return `${d.getDate()} ${["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"][d.getMonth()]}`;
-};
-
-const PlanDetailsScreen = () => {
-  const { planId } = useLocalSearchParams<{ planId: string }>();
+export default function PlanDetailsScreen() {
+  // Derin bağlantı: ?view=weeks&week=3 bir haftayı açık getirir, ?restart=1 sayfayı açar
+  const params = useLocalSearchParams<{
+    planId: string;
+    activeTitle?: string;
+    view?: string;
+    week?: string;
+    restart?: string;
+  }>();
+  const { planId, activeTitle } = params;
+  const { t } = useTranslation();
   const { getValidToken } = useContext(AuthContext);
-  const { colors } = useTheme();
+  const { colors, isDark, theme } = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const scrollViewRef = useRef<ScrollView>(null);
+  const reducedMotion = useReducedMotion();
 
-  const [plan, setPlan] = useState<any>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [expandedWeeks, setExpandedWeeks] = useState<Set<string>>(new Set());
+  const [plan, setPlan] = useState<Program | null>(null);
+  const [load, setLoad] = useState<"loading" | "ready" | "error">("loading");
+  const [view, setView] = useState<ViewMode>(
+    params.view === "weeks" ? "weeks" : "summary",
+  );
+  const [openWeek, setOpenWeek] = useState<number | null>(
+    params.week ? Number(params.week) || null : null,
+  );
+  const [restarting, setRestarting] = useState(params.restart === "1");
+
+  const todayKey = toDateKey(new Date());
+  const num = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 0 });
+  // Tek koşunun mesafesi yeniden başlat sayfasıyla aynı: bir ondalık ("2,8 km")
+  const runKm = new Intl.NumberFormat(intlLocale(), {
+    maximumFractionDigits: 1,
+  });
+
+  const fetchPlan = useCallback(async () => {
+    setLoad("loading");
+    try {
+      const token = await getValidToken();
+      if (!token || !planId) throw new Error("token");
+      const res = await fetch(`${API_URL}/programs/${planId}/`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      setPlan(await res.json());
+      setLoad("ready");
+    } catch {
+      setLoad("error");
+    }
+  }, [getValidToken, planId]);
 
   useEffect(() => {
-    const fetchPlan = async () => {
-      const validToken = await getValidToken();
-      if (!validToken || !planId) return;
-      try {
-        const response = await fetch(`${API_URL}/programs/${planId}/`, {
-          headers: { Authorization: `Bearer ${validToken}` },
-        });
-        if (response.ok) {
-          const data = await response.json();
-          setPlan(data);
-          // Current week'i varsayılan olarak aç
-          const cw = data.current_week_calculated ?? 0;
-          if (cw > 0) setExpandedWeeks(new Set([String(cw)]));
-        }
-      } catch (error) {
-        console.log("Fetch plan detail error:", error);
-      } finally {
-        setIsLoading(false);
-      }
-    };
     fetchPlan();
-  }, [planId]);
+  }, [fetchPlan]);
 
-  // Data Gruplama
-  const groupedWorkouts = useMemo(() => {
-    if (!plan || !plan.workouts) return {};
-    const groups: { [key: string]: any[] } = {};
-    plan.workouts.forEach((workout: any) => {
-      const planStart = new Date(plan.start_date);
-      const workoutDate = new Date(workout.scheduled_date);
-      const diffTime = workoutDate.getTime() - planStart.getTime();
-      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-      const weekNum = Math.max(1, Math.floor(diffDays / 7) + 1);
-      if (!groups[weekNum]) groups[weekNum] = [];
-      groups[weekNum].push(workout);
-    });
-    return groups;
-  }, [plan]);
+  // Sonda koşusu olmayan hafta çizilmez (Planlama kartıyla aynı)
+  const weeks = useMemo<PlanWeek[]>(() => {
+    if (!plan) return [];
+    const all = planWeeks(plan, plan.workouts ?? [], todayKey);
+    let end = all.length;
+    while (end > 1 && all[end - 1].plannedKm === 0) end--;
+    return all.slice(0, end);
+  }, [plan, todayKey]);
 
-  const toggleWeek = (week: string) => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setExpandedWeeks((prev) => {
-      const next = new Set(prev);
-      if (next.has(week)) next.delete(week);
-      else next.add(week);
+  const runs = useMemo(
+    () => (plan?.workouts ?? []).filter((w) => isRun(w)),
+    [plan],
+  );
+  const isDone = (w: (typeof runs)[number]) =>
+    displayStatus(w, todayKey) === "completed";
+  const doneKm = weeks.reduce((s, w) => s + w.doneKm, 0);
+  const plannedKm = weeks.reduce((s, w) => s + w.plannedKm, 0);
+  const doneRuns = runs.filter(isDone).length;
+
+  // Açılan hafta sabit düğmenin altında kalmasın: satırı düzene oturunca üste kaydırılır
+  const scrollRef = useRef<ScrollView>(null);
+  const groupY = useRef(0);
+  const scrollToWeek = useRef<number | null>(
+    params.week ? Number(params.week) || null : null,
+  );
+
+  const toggleWeek = (n: number) => {
+    if (!reducedMotion) {
+      LayoutAnimation.configureNext(
+        LayoutAnimation.create(
+          theme.motion.duration.base,
+          LayoutAnimation.Types.easeOut,
+          LayoutAnimation.Properties.opacity,
+        ),
+      );
+    }
+    setOpenWeek((w) => {
+      const next = w === n ? null : n;
+      scrollToWeek.current = next;
       return next;
     });
   };
 
-  // Sıradaki antrenman: tamamlanmamış ve kaçırılmamış ilk antrenman
-  const nextWorkoutId = useMemo(() => {
-    if (!plan?.workouts) return null;
-    const sorted = [...plan.workouts].sort(
-      (a: any, b: any) =>
-        new Date(a.scheduled_date).getTime() -
-        new Date(b.scheduled_date).getTime(),
+  const deletePlan = () => {
+    if (!plan) return;
+    Alert.alert(
+      t("plans.delete"),
+      t("plans.deleteConfirm", { title: plan.title }),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("plans.delete"),
+          style: "destructive",
+          onPress: async () => {
+            try {
+              const token = await getValidToken();
+              if (!token) throw new Error("token");
+              const res = await fetch(`${API_URL}/programs/${plan.id}/`, {
+                method: "DELETE",
+                headers: { Authorization: `Bearer ${token}` },
+              });
+              if (!res.ok) throw new Error(String(res.status));
+              router.back();
+            } catch {
+              Alert.alert(t("plans.actionError"));
+            }
+          },
+        },
+      ],
     );
-    const next = sorted.find(
-      (w: any) => !w.is_completed && w.status !== "missed",
-    );
-    return next?.id ?? null;
-  }, [plan]);
+  };
 
-  if (isLoading) {
+  // ─── Durumlar ────────────────────────────────────────────
+  if (load !== "ready" || !plan) {
     return (
-      <View style={styles.loadingContainer}>
-        <PaceSpinner size="large" color={colors.accent} />
+      <View style={[styles.screen, styles.center]}>
+        {load === "error" ? (
+          <View style={styles.errorBox}>
+            <AppText variant="subhead" color={colors.text.secondary}>
+              {t("planDetail.loadError")}
+            </AppText>
+            <Chip label={t("common.retry")} onPress={fetchPlan} />
+          </View>
+        ) : (
+          <PaceSpinner size="large" color={colors.text.secondary} />
+        )}
       </View>
     );
   }
 
-  if (!plan) return null;
+  const status =
+    plan.status === "completed"
+      ? t("plans.completedTag")
+      : plan.status === "active"
+        ? t("status.scheduled")
+        : t("plans.archivedTag");
 
-  const progress = plan.progress_percent ?? 0;
-  const currentWeek = plan.current_week_calculated ?? 0;
-  const workouts = plan.workouts || [];
-  const totalKm =
-    Math.round(
-      workouts.reduce(
-        (sum: number, w: any) => sum + (w.planned_distance || 0),
-        0,
-      ) * 10,
-    ) / 10;
-  const completed = plan.completed_workouts_count || 0;
-  const total = plan.total_workouts_count || 0;
+  // ─── Özet ────────────────────────────────────────────────
+  const summary = (
+    <>
+      <View style={styles.numerals}>
+        {[
+          { value: num.format(doneKm), label: t("planDetail.kmRun") },
+          {
+            value: t("planDetail.runsValue", {
+              done: num.format(doneRuns),
+              total: num.format(runs.length),
+            }),
+            label: t("planDetail.runs"),
+          },
+          {
+            // Yanındaki x/y ile aynı kaynaktan; "%91" (TR) / "91%" (EN)
+            value: new Intl.NumberFormat(intlLocale(), {
+              style: "percent",
+              maximumFractionDigits: 0,
+            }).format(runs.length ? doneRuns / runs.length : 0),
+            label: t("planDetail.percent"),
+          },
+        ].map((s) => (
+          <View key={s.label} style={styles.numeral}>
+            <AppText variant="title1" style={styles.heavy}>
+              {s.value}
+            </AppText>
+            <AppText variant="footnote" color={colors.text.secondary}>
+              {s.label}
+            </AppText>
+          </View>
+        ))}
+      </View>
+
+      <View style={styles.group}>
+        {RUN_TYPES.filter((type) =>
+          runs.some((w) => w.workout_type === type),
+        ).map((type, i) => {
+          const ofType = runs.filter((w) => w.workout_type === type);
+          const c = colors.workout[type];
+          const km = ofType.reduce((s, w) => s + (w.planned_distance || 0), 0);
+          const done = ofType.filter(isDone).length;
+          return (
+            <View
+              key={type}
+              style={[styles.typeRow, i > 0 && styles.separated]}
+              accessible
+              accessibilityLabel={t("planDetail.typeA11y", {
+                type: t(`workoutType.${type}`),
+                done,
+                total: ofType.length,
+                km: num.format(km),
+              })}
+            >
+              <View
+                style={[
+                  styles.typeDisc,
+                  { backgroundColor: withAlpha(c, opacity.tag) },
+                ]}
+              >
+                <SymbolView
+                  name={WORKOUT_SYMBOL[type]}
+                  size={15}
+                  weight="bold"
+                  tintColor={c}
+                />
+              </View>
+              <AppText variant="body" style={styles.grow}>
+                {t(`workoutType.${type}`)}
+              </AppText>
+              <AppText variant="headline" style={styles.heavy}>
+                {t("planDetail.runsValue", { done, total: ofType.length })}
+              </AppText>
+              <AppText
+                variant="subhead"
+                color={colors.text.secondary}
+                style={styles.typeKm}
+              >
+                {t("planDetail.runKm", { km: num.format(km) })}
+              </AppText>
+            </View>
+          );
+        })}
+      </View>
+
+      <View style={styles.card}>
+        <View style={styles.cardHead}>
+          <AppText variant="headline">{t("planDetail.weeklyKm")}</AppText>
+          <AppText
+            variant="subhead"
+            color={colors.text.secondary}
+            style={styles.tabular}
+          >
+            {t("planDetail.kmValue", {
+              done: num.format(doneKm),
+              planned: num.format(plannedKm),
+            })}
+          </AppText>
+        </View>
+        <PlanBars weeks={weeks} currentWeek={null} />
+      </View>
+    </>
+  );
+
+  // ─── Haftalar ────────────────────────────────────────────
+  const shortRange = (w: PlanWeek) =>
+    formatDateRange(intlLocale(), w.startKey, w.endKey);
+
+  const weekList = (
+    <>
+      <VolumeChart
+        weeks={weeks}
+        selectedWeek={openWeek ?? 0}
+        currentWeek={null}
+        endKey={plan.end_date}
+        onSelect={(n) => {
+          if (openWeek !== n) toggleWeek(n);
+        }}
+      />
+      <View
+        style={styles.group}
+        onLayout={(e) => {
+          groupY.current = e.nativeEvent.layout.y;
+        }}
+      >
+        {weeks.map((w, i) => {
+          const open = openWeek === w.index;
+          const doneHere = w.runs.filter(isDone).length;
+          return (
+            <View
+              key={w.index}
+              style={i > 0 ? styles.separated : null}
+              onLayout={(e) => {
+                if (scrollToWeek.current !== w.index || !open) return;
+                scrollToWeek.current = null;
+                scrollRef.current?.scrollTo({
+                  y: Math.max(
+                    0,
+                    groupY.current + e.nativeEvent.layout.y - theme.space.lg,
+                  ),
+                  animated: !reducedMotion,
+                });
+              }}
+            >
+              <Pressable
+                onPress={() => toggleWeek(w.index)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: open }}
+                accessibilityHint={
+                  open
+                    ? t("planDetail.weekA11yClose")
+                    : t("planDetail.weekA11yOpen")
+                }
+                style={({ pressed }) => [
+                  styles.weekRow,
+                  (pressed || open) && styles.rowOn,
+                ]}
+              >
+                <View style={styles.grow}>
+                  <AppText variant="headline">
+                    {t("planDetail.weekTitle", { n: w.index })}
+                  </AppText>
+                  <AppText variant="subhead" color={colors.text.secondary}>
+                    {t("planDetail.weekMeta", {
+                      dates: shortRange(w),
+                      count: w.runs.length,
+                    })}
+                  </AppText>
+                </View>
+                <View style={styles.weekRight}>
+                  <AppText variant="headline" style={styles.heavy}>
+                    {t("planDetail.runKm", { km: num.format(w.plannedKm) })}
+                  </AppText>
+                  <AppText
+                    variant="footnote"
+                    color={colors.text.secondary}
+                    style={styles.tabular}
+                  >
+                    {t("planDetail.runsValue", {
+                      done: doneHere,
+                      total: w.runs.length,
+                    })}
+                  </AppText>
+                </View>
+                <SymbolView
+                  name={open ? "chevron.up" : "chevron.down"}
+                  size={14}
+                  weight="semibold"
+                  tintColor={colors.text.secondary}
+                />
+              </Pressable>
+              {open
+                ? w.runs.map((r) => (
+                    <View key={r.id} style={styles.runRow}>
+                      <DayMark
+                        day={{
+                          key: r.scheduled_date,
+                          date: fromDateKey(r.scheduled_date),
+                          workout: r,
+                          status: displayStatus(r, todayKey),
+                        }}
+                      />
+                      <View style={styles.grow}>
+                        <AppText variant="body">
+                          {t(`workoutType.${r.workout_type}`)}
+                        </AppText>
+                        <AppText
+                          variant="footnote"
+                          color={colors.text.secondary}
+                        >
+                          {[
+                            new Intl.DateTimeFormat(intlLocale(), {
+                              weekday: "long",
+                              day: "numeric",
+                              month: "short",
+                            }).format(fromDateKey(r.scheduled_date)),
+                            // Sunucudaki başlık yalnızca tipin adı ya da eş anlamlısıysa yazılmaz
+                            titleAddsInfo(r.title, r.workout_type)
+                              ? r.title
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </AppText>
+                      </View>
+                      <AppText
+                        variant="subhead"
+                        color={colors.text.secondary}
+                        style={styles.tabular}
+                      >
+                        {t("planDetail.runKm", {
+                          km: runKm.format(r.planned_distance || 0),
+                        })}
+                      </AppText>
+                    </View>
+                  ))
+                : null}
+            </View>
+          );
+        })}
+      </View>
+    </>
+  );
 
   return (
-    <View style={styles.container}>
+    <View style={styles.screen}>
       <ScrollView
-        ref={scrollViewRef}
+        ref={scrollRef}
+        contentContainerStyle={[
+          styles.content,
+          // Sabit düğmenin altında kalmasın
+          { paddingBottom: theme.layout.minTouch * 3 },
+        ]}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
       >
-        {/* HEADER */}
-        <View style={styles.header}>
-          <Text style={styles.planTitle} numberOfLines={2}>
+        <View style={styles.titleGroup}>
+          <AppText variant="title1" accessibilityRole="header">
             {plan.title}
-          </Text>
-
-          {plan.goal ? (
-            <View style={styles.goalRow}>
-              <Ionicons name="flag-outline" size={14} color={colors.accent} />
-              <Text style={styles.goalText} numberOfLines={2}>
-                {plan.goal}
-              </Text>
-            </View>
-          ) : null}
-
-          {plan.description ? (
-            <Text style={styles.descText} numberOfLines={3}>
-              {plan.description}
-            </Text>
-          ) : null}
-
-          {/* Progress */}
-          <View style={styles.progressSection}>
-            <View style={styles.progressHeader}>
-              <Text style={styles.progressPercent}>%{progress}</Text>
-              <Text style={styles.progressSubtext}>
-                {completed}/{total} antrenman tamamlandı
-              </Text>
-            </View>
-            <View style={styles.progressBarBg}>
-              <View
-                style={[styles.progressBarFill, { width: `${progress}%` }]}
-              />
-            </View>
-          </View>
-        </View>
-
-        {/* STAT KARTLARI — 2x2 grid */}
-        <View style={styles.statsGrid}>
-          <View style={styles.statCard}>
-            <View
-              style={[
-                styles.statIconWrap,
-                { backgroundColor: colors.accent + "15" },
-              ]}
-            >
-              <Ionicons name="map-outline" size={18} color={colors.accent} />
-            </View>
-            <Text style={styles.statValue}>{totalKm} km</Text>
-            <Text style={styles.statLabel}>Toplam Mesafe</Text>
-          </View>
-          <View style={styles.statCard}>
-            <View
-              style={[
-                styles.statIconWrap,
-                { backgroundColor: colors.info + "15" },
-              ]}
-            >
-              <Ionicons name="fitness-outline" size={18} color={colors.info} />
-            </View>
-            <Text style={styles.statValue}>{total}</Text>
-            <Text style={styles.statLabel}>Antrenman</Text>
-          </View>
-          <View style={styles.statCard}>
-            <View
-              style={[
-                styles.statIconWrap,
-                { backgroundColor: colors.success + "15" },
-              ]}
-            >
-              <Ionicons
-                name="navigate-outline"
-                size={18}
-                color={colors.success}
-              />
-            </View>
-            <Text style={styles.statValue}>
-              {currentWeek}/{plan.duration_weeks}
-            </Text>
-            <Text style={styles.statLabel}>Hafta</Text>
-          </View>
-          <View style={styles.statCard}>
-            <View
-              style={[
-                styles.statIconWrap,
-                { backgroundColor: colors.secondary + "15" },
-              ]}
-            >
-              <Ionicons
-                name="calendar-outline"
-                size={18}
-                color={colors.secondary}
-              />
-            </View>
-            <Text style={styles.statValue}>
-              {formatShortDate(plan.start_date)}
-            </Text>
-            <Text style={styles.statLabel}>Başlangıç</Text>
-          </View>
-        </View>
-
-        {/* HAFTALIK LİSTE — Collapsible */}
-        <View style={styles.weeksContainer}>
-          <Text style={styles.weeksSectionTitle}>Antrenman Programı</Text>
-
-          {Object.keys(groupedWorkouts)
-            .sort((a, b) => Number(a) - Number(b))
-            .map((week) => {
-              const isCurrentWeek = Number(week) === currentWeek;
-              const isExpanded = expandedWeeks.has(week);
-              const weekWorkouts = groupedWorkouts[week];
-              const weekCompleted = weekWorkouts.filter(
-                (w: any) => w.is_completed,
-              ).length;
-              const weekTotal = weekWorkouts.length;
-              const weekKm =
-                Math.round(
-                  weekWorkouts.reduce(
-                    (sum: number, w: any) => sum + (w.planned_distance || 0),
-                    0,
-                  ) * 10,
-                ) / 10;
-              return (
-                <View key={week} style={styles.weekSection}>
-                  {/* Hafta başlığı — Tıklanabilir */}
-                  <Pressable
-                    onPress={() => toggleWeek(week)}
-                    style={({ pressed }) => [
-                      styles.weekHeader,
-                      isCurrentWeek && styles.weekHeaderActive,
-                      pressed && { opacity: 0.7 },
-                    ]}
-                  >
-                    <View style={styles.weekHeaderLeft}>
-                      <Text
-                        style={[
-                          styles.weekTitle,
-                          isCurrentWeek && styles.weekTitleActive,
-                        ]}
-                      >
-                        {week}. Hafta
-                      </Text>
-                    </View>
-                    <View style={styles.weekHeaderRight}>
-                      <Text style={styles.weekMetaText}>
-                        {weekCompleted}/{weekTotal} • {weekKm} km
-                      </Text>
-                      <Ionicons
-                        name={isExpanded ? "chevron-up" : "chevron-down"}
-                        size={18}
-                        color={colors.text.secondary}
-                      />
-                    </View>
-                  </Pressable>
-
-                  {/* Antrenmanlar — Collapsible */}
-                  {isExpanded && (
-                    <View style={styles.weekContent}>
-                      {weekWorkouts.map((workout: any, index: number) => {
-                        const ui = getWorkoutUI(workout.workout_type, colors);
-                        const statusUI = getStatusUI(workout, colors);
-                        const isLast = index === weekTotal - 1;
-                        const date = formatDate(workout.scheduled_date);
-                        const isNext = workout.id === nextWorkoutId;
-
-                        return (
-                          <View key={workout.id} style={styles.workoutRow}>
-                            {/* Tarih */}
-                            <View style={styles.dateCol}>
-                              <Text style={styles.dateDay}>{date.day}</Text>
-                              <Text style={styles.dateMonth}>{date.month}</Text>
-                              <Text style={styles.dateWeekday}>
-                                {date.weekday}
-                              </Text>
-                            </View>
-
-                            {/* Timeline */}
-                            <View style={styles.timelineCol}>
-                              <View
-                                style={[
-                                  styles.timelineDot,
-                                  { backgroundColor: ui.color },
-                                ]}
-                              />
-                              {!isLast && <View style={styles.timelineLine} />}
-                            </View>
-
-                            {/* İçerik */}
-                            <View
-                              style={[
-                                styles.workoutContent,
-                                isNext && styles.workoutContentNext,
-                              ]}
-                            >
-                              <View style={styles.workoutHeader}>
-                                <View
-                                  style={[
-                                    styles.typeBadge,
-                                    { backgroundColor: ui.color + "18" },
-                                  ]}
-                                >
-                                  <Ionicons
-                                    name={ui.icon as any}
-                                    size={12}
-                                    color={ui.color}
-                                  />
-                                  <Text
-                                    style={[
-                                      styles.typeBadgeText,
-                                      { color: ui.color },
-                                    ]}
-                                  >
-                                    {ui.label}
-                                  </Text>
-                                </View>
-                                <Ionicons
-                                  name={statusUI.icon as any}
-                                  size={20}
-                                  color={statusUI.color}
-                                />
-                              </View>
-
-                              <Text style={styles.workoutTitle}>
-                                {workout.title}
-                              </Text>
-
-                              <View style={styles.workoutDetails}>
-                                {workout.planned_distance > 0 && (
-                                  <View style={styles.detailChip}>
-                                    <Ionicons
-                                      name="navigate-outline"
-                                      size={11}
-                                      color={colors.text.secondary}
-                                    />
-                                    <Text style={styles.detailText}>
-                                      {workout.planned_distance} km
-                                    </Text>
-                                  </View>
-                                )}
-                                {workout.planned_duration > 0 && (
-                                  <View style={styles.detailChip}>
-                                    <Ionicons
-                                      name="time-outline"
-                                      size={11}
-                                      color={colors.text.secondary}
-                                    />
-                                    <Text style={styles.detailText}>
-                                      {workout.planned_duration} dk
-                                    </Text>
-                                  </View>
-                                )}
-                                {workout.pace_display &&
-                                  workout.pace_display !== "-" && (
-                                    <View style={styles.detailChip}>
-                                      <Ionicons
-                                        name="speedometer-outline"
-                                        size={11}
-                                        color={colors.text.secondary}
-                                      />
-                                      <Text style={styles.detailText}>
-                                        {workout.pace_display}/km
-                                      </Text>
-                                    </View>
-                                  )}
-                              </View>
-                            </View>
-                          </View>
-                        );
-                      })}
-                    </View>
-                  )}
-                </View>
-              );
+          </AppText>
+          <AppText variant="subhead" color={colors.text.secondary}>
+            {t("planDetail.meta", {
+              dates: planDates(plan, true),
+              weeks: weeks.length,
+              status,
             })}
+          </AppText>
         </View>
 
-        <View style={{ height: 40 }} />
+        <SegmentedControl
+          values={[t("planDetail.summary"), t("planDetail.weeks")]}
+          selectedIndex={view === "summary" ? 0 : 1}
+          onChange={(e) =>
+            setView(
+              e.nativeEvent.selectedSegmentIndex === 0 ? "summary" : "weeks",
+            )
+          }
+          appearance={isDark ? "dark" : "light"}
+        />
+
+        {view === "summary" ? summary : weekList}
+
+        {/* Silmek ekranın amacı değil: dolu düğme değil, kırmızı metin satırı */}
+        <Pressable
+          onPress={deletePlan}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.delete,
+            pressed && styles.deletePressed,
+          ]}
+        >
+          <SymbolView name="trash" size={14} tintColor={colors.danger} />
+          <AppText variant="subhead" color={colors.danger}>
+            {t("planDetail.delete")}
+          </AppText>
+        </Pressable>
       </ScrollView>
+
+      {plan.status !== "active" ? (
+        <View style={styles.footer}>
+          <Button
+            label={t("planDetail.restart")}
+            icon="arrow.clockwise"
+            onPress={() => setRestarting(true)}
+          />
+        </View>
+      ) : null}
+
+      <RestartSheet
+        visible={restarting}
+        program={plan}
+        activeTitle={activeTitle || undefined}
+        onClose={() => setRestarting(false)}
+        onDone={() => {
+          setRestarting(false);
+          // Yeni aktif planın evi Takvim: oraya gidilir; Planlama yığını detaydan geri döner
+          router.back();
+          router.navigate("/(protected)/(tabs)/calendar");
+        }}
+      />
     </View>
   );
-};
+}
 
-export default PlanDetailsScreen;
-
-const makeStyles = (t: Theme) => {
-  const c = t.colors;
-  return {
-    container: {
-      flex: 1,
-      backgroundColor: c.background,
+const makeStyles = (t: Theme) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: t.colors.background },
+    center: { alignItems: "center", justifyContent: "center" },
+    errorBox: { alignItems: "center", gap: t.space.md },
+    content: {
+      paddingHorizontal: t.layout.screenPadding,
+      paddingTop: t.space.sm,
+      gap: t.space.lg,
     },
-    loadingContainer: {
-      flex: 1,
-      backgroundColor: c.background,
-      justifyContent: "center" as const,
-      alignItems: "center" as const,
+    titleGroup: { gap: t.space.xxs },
+    grow: { flex: 1 },
+    heavy: { fontWeight: "800", fontVariant: ["tabular-nums"] },
+    tabular: { fontVariant: ["tabular-nums"] },
+    numerals: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      columnGap: t.space.xl,
+      rowGap: t.space.md,
     },
-    scrollContent: {
-      paddingBottom: 20,
+    numeral: { gap: t.space.xxs },
+    group: {
+      backgroundColor: t.colors.surface,
+      borderRadius: t.radius.lg,
+      overflow: "hidden",
     },
-
-    // HEADER
-    header: {
-      paddingTop: 16,
-      paddingHorizontal: 20,
-      paddingBottom: 24,
+    separated: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: t.colors.border,
     },
-    planTitle: {
-      fontSize: 24,
-      fontWeight: "800" as const,
-      color: c.text.primary,
-      marginBottom: 8,
+    typeRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: t.space.md,
+      minHeight: 56,
+      paddingHorizontal: t.space.lg,
+      paddingVertical: t.space.sm,
     },
-    goalRow: {
-      flexDirection: "row" as const,
-      alignItems: "flex-start" as const,
-      gap: 6,
-      marginBottom: 6,
+    typeDisc: {
+      width: t.layout.roundControl,
+      height: t.layout.roundControl,
+      borderRadius: t.layout.roundControl / 2,
+      alignItems: "center",
+      justifyContent: "center",
     },
-    goalText: {
-      fontSize: 13,
-      color: c.text.secondary,
-      flex: 1,
-      lineHeight: 18,
+    typeKm: {
+      minWidth: t.space.xxxl + t.space.lg,
+      textAlign: "right",
+      fontVariant: ["tabular-nums"],
     },
-    descText: {
-      fontSize: 13,
-      color: c.text.secondary,
-      lineHeight: 18,
-      marginBottom: 4,
+    card: {
+      backgroundColor: t.colors.surface,
+      borderRadius: t.radius.lg,
+      padding: t.space.lg,
+      gap: t.space.md,
     },
-
-    // PROGRESS
-    progressSection: {
-      marginTop: 16,
+    cardHead: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "baseline",
+      justifyContent: "space-between",
+      columnGap: t.space.sm,
     },
-    progressHeader: {
-      flexDirection: "row" as const,
-      alignItems: "baseline" as const,
-      gap: 8,
-      marginBottom: 8,
+    weekRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: t.space.md,
+      minHeight: 56,
+      paddingHorizontal: t.space.lg,
+      paddingVertical: t.space.md,
     },
-    progressPercent: {
-      fontSize: 28,
-      fontWeight: "900" as const,
-      color: c.accent,
+    rowOn: { backgroundColor: t.colors.surfaceVariant },
+    weekRight: { alignItems: "flex-end", gap: t.space.xxs },
+    runRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: t.space.md,
+      minHeight: t.layout.minTouch + t.space.sm,
+      paddingHorizontal: t.space.lg,
+      paddingVertical: t.space.xs,
     },
-    progressSubtext: {
-      fontSize: 12,
-      color: c.text.secondary,
+    delete: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: t.space.sm,
+      minHeight: t.layout.minTouch,
     },
-    progressBarBg: {
-      height: 6,
-      backgroundColor: c.surfaceVariant,
-      borderRadius: 3,
-      overflow: "hidden" as const,
+    deletePressed: { opacity: opacity.muted },
+    footer: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: 0,
+      paddingHorizontal: t.layout.screenPadding,
+      paddingVertical: t.space.md,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: t.colors.border,
+      backgroundColor: t.colors.background,
     },
-    progressBarFill: {
-      height: "100%" as const,
-      backgroundColor: c.accent,
-      borderRadius: 3,
-    },
-
-    // STAT KARTLARI — 2x2 grid
-    statsGrid: {
-      flexDirection: "row" as const,
-      flexWrap: "wrap" as const,
-      paddingHorizontal: 16,
-      gap: 10,
-      marginBottom: 28,
-    },
-    statCard: {
-      width: "47%" as const,
-      flexGrow: 1,
-      backgroundColor: c.surface,
-      borderRadius: 16,
-      padding: 14,
-      gap: 6,
-    },
-    statIconWrap: {
-      width: 34,
-      height: 34,
-      borderRadius: 10,
-      justifyContent: "center" as const,
-      alignItems: "center" as const,
-      marginBottom: 2,
-    },
-    statValue: {
-      fontSize: 16,
-      fontWeight: "800" as const,
-      color: c.text.primary,
-    },
-    statLabel: {
-      fontSize: 11,
-      color: c.text.secondary,
-    },
-
-    // HAFTALIK BÖLÜM
-    weeksContainer: {
-      paddingHorizontal: 20,
-    },
-    weeksSectionTitle: {
-      fontSize: 16,
-      fontWeight: "700" as const,
-      color: c.text.primary,
-      marginBottom: 16,
-    },
-    weekSection: {
-      marginBottom: 12,
-    },
-    weekHeader: {
-      flexDirection: "row" as const,
-      justifyContent: "space-between" as const,
-      alignItems: "center" as const,
-      backgroundColor: c.surface,
-      borderRadius: 14,
-      paddingVertical: 14,
-      paddingHorizontal: 16,
-    },
-    weekHeaderActive: {
-      borderWidth: 1,
-      borderColor: c.accent + "40",
-    },
-    weekHeaderLeft: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 8,
-    },
-    weekTitle: {
-      fontSize: 14,
-      fontWeight: "700" as const,
-      color: c.text.primary,
-    },
-    weekTitleActive: {
-      color: c.accent,
-    },
-    weekHeaderRight: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 10,
-    },
-    weekMetaText: {
-      fontSize: 12,
-      color: c.text.secondary,
-    },
-    weekContent: {
-      paddingTop: 16,
-      paddingLeft: 4,
-    },
-
-    // ANTRENMAN SATIRLARI
-    workoutRow: {
-      flexDirection: "row" as const,
-      paddingBottom: 16,
-    },
-
-    // Tarih
-    dateCol: {
-      width: 36,
-      alignItems: "center" as const,
-      marginRight: 10,
-    },
-    dateDay: {
-      fontSize: 18,
-      fontWeight: "800" as const,
-      color: c.text.primary,
-    },
-    dateMonth: {
-      fontSize: 10,
-      color: c.text.secondary,
-      fontWeight: "600" as const,
-      marginTop: 1,
-    },
-    dateWeekday: {
-      fontSize: 9,
-      color: c.text.secondary,
-      marginTop: 2,
-    },
-
-    // Timeline
-    timelineCol: {
-      width: 20,
-      alignItems: "center" as const,
-      marginRight: 12,
-    },
-    timelineDot: {
-      width: 10,
-      height: 10,
-      borderRadius: 5,
-      marginTop: 6,
-    },
-    timelineLine: {
-      width: 2,
-      flex: 1,
-      backgroundColor: c.border,
-      marginTop: 4,
-    },
-
-    // İçerik
-    workoutContent: {
-      flex: 1,
-      backgroundColor: c.surface,
-      borderRadius: 14,
-      padding: 14,
-    },
-    workoutContentNext: {
-      borderWidth: 1,
-      borderColor: c.accent + "40",
-    },
-    workoutHeader: {
-      flexDirection: "row" as const,
-      justifyContent: "space-between" as const,
-      alignItems: "center" as const,
-      marginBottom: 8,
-    },
-    typeBadge: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 4,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: 6,
-    },
-    typeBadgeText: {
-      fontSize: 11,
-      fontWeight: "700" as const,
-    },
-    workoutTitle: {
-      fontSize: 15,
-      fontWeight: "600" as const,
-      color: c.text.primary,
-      marginBottom: 8,
-    },
-    workoutDetails: {
-      flexDirection: "row" as const,
-      flexWrap: "wrap" as const,
-      gap: 8,
-    },
-    detailChip: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 4,
-    },
-    detailText: {
-      fontSize: 12,
-      color: c.text.secondary,
-    },
-  } as const;
-};
+  });

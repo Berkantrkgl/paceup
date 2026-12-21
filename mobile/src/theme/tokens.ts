@@ -308,6 +308,10 @@ export const layout = {
   volumeBar: 80,
   /** Satır içi yuvarlak kontrol (ay oku, sheet kapatma) — dokunma alanı hitSlop ile 44'e tamamlanır */
   roundControl: 36,
+  /** Sohbetteki plan kartında en uzun hafta çubuğu */
+  planBar: 56,
+  /** Mesaj kutusunun büyüyebileceği en fazla yükseklik (~5 satır), sonra kayar */
+  composerMax: 120,
 } as const;
 
 /**

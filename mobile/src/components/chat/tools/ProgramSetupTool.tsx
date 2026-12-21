@@ -1,997 +1,409 @@
-import { useTheme } from "@/theme/ThemeContext";
-import { useThemedStyles } from "@/theme/useThemedStyles";
-import type { Theme } from "@/theme/tokens";
-import { Ionicons } from "@expo/vector-icons";
-import DateTimePicker from "@react-native-community/datetimepicker";
-import React, { useEffect, useRef, useState } from "react";
+// Pacer'ın üç adımlı sorusu: hedef, başlangıç, süre.
+// Tarihler yerel YYYY-MM-DD gider (toISOString Türkiye'de günü bir geri kaydırırdı).
+
+import SegmentedControl from "@react-native-segmented-control/segmented-control";
+import { SymbolView } from "expo-symbols";
+import React, { useState } from "react";
+import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { useTranslation } from "react-i18next";
+
 import {
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+  ChoiceRow,
+  DateRow,
+  QuestionCard,
+  RowGroup,
+  StepFade,
+} from "@/components/chat/questions/QuestionKit";
+import { AppText } from "@/components/ui/AppText";
+import { Button } from "@/components/ui/Button";
+import { Chip } from "@/components/ui/Chip";
+import { intlLocale } from "@/i18n";
+import { toDateKey } from "@/lib/workouts";
+import { useTheme } from "@/theme/ThemeContext";
+import type { Theme } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/useThemedStyles";
 
-export interface ProgramSetupData {
-  goal: string;
-  mode: "duration" | "race_date" | "ai_decide";
-  value: string;
-  start_date: string;
-}
-
-interface ProgramSetupToolProps {
-  onSubmit: (data: any) => void;
-  submitted?: boolean;
-}
-
-// Hedef tipleri kendi semantik renklerine sahip — tema-bağımsız sabitler.
+// id'ler ve Pacer'a giden "goal" metni eskisiyle aynı (sunucu bu adlarla konuşuyor)
 const GOALS = [
   {
     id: "5k",
-    label: "5 Kilometre",
-    shortLabel: "5K",
-    emoji: "🎯",
-    color: "#FF6B6B",
+    label: "goal5k",
+    detail: "goal5kDetail",
+    serverLabel: "5 Kilometre",
   },
   {
     id: "10k",
-    label: "10 Kilometre",
-    shortLabel: "10K",
-    emoji: "🏃",
-    color: "#4ECDC4",
+    label: "goal10k",
+    detail: "goal10kDetail",
+    serverLabel: "10 Kilometre",
   },
   {
     id: "half_marathon",
-    label: "Yarı Maraton",
-    shortLabel: "21K",
-    emoji: "🏅",
-    color: "#FFD93D",
+    label: "goalHalf",
+    detail: "goalHalfDetail",
+    serverLabel: "Yarı Maraton",
   },
   {
     id: "marathon",
-    label: "Maraton",
-    shortLabel: "42K",
-    emoji: "🏆",
-    color: "#A8E6CF",
+    label: "goalMarathon",
+    detail: "goalMarathonDetail",
+    serverLabel: "Maraton",
   },
   {
     id: "weight_loss",
-    label: "Kilo Verme",
-    shortLabel: "Fit",
-    emoji: "💪",
-    color: "#95E1D3",
+    label: "goalFit",
+    detail: "goalFitDetail",
+    serverLabel: "Kilo Verme",
   },
   {
     id: "custom",
-    label: "Özel Hedef",
-    shortLabel: "Özel",
-    emoji: "✨",
-    color: "#F38181",
+    label: "goalCustom",
+    detail: null,
+    serverLabel: "Özel Hedef",
   },
-];
+] as const;
+
+type GoalId = (typeof GOALS)[number]["id"];
+type Duration = "weeks" | "date" | "auto";
 
 const MAX_WEEKS = 24;
 const MIN_WEEKS = 4;
 const MAX_START_DAYS = 14;
+const DEFAULT_RACE_WEEKS = 12;
+const STEPS = 3;
 
-export const ProgramSetupTool = ({
-  onSubmit,
-  submitted,
-}: ProgramSetupToolProps) => {
+function addDays(d: Date, n: number): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+}
+
+function startOfToday(): Date {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+function nextMonday(): Date {
+  const today = startOfToday();
+  const day = today.getDay(); // 0 = pazar
+  return addDays(today, day === 0 ? 1 : 8 - day);
+}
+
+const sameDay = (a: Date, b: Date) => toDateKey(a) === toDateKey(b);
+
+interface Props {
+  onSubmit: (data: object, summary: string) => void;
+}
+
+export const ProgramSetupTool = ({ onSubmit }: Props) => {
+  const { t } = useTranslation();
   const { colors, isDark } = useTheme();
   const styles = useThemedStyles(makeStyles);
 
   const [step, setStep] = useState(1);
-  const [selectedGoal, setSelectedGoal] = useState<string | null>(null);
+  const [goal, setGoal] = useState<GoalId | null>(null);
   const [customGoal, setCustomGoal] = useState("");
-  const [startDate, setStartDate] = useState(() => {
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    return tomorrow;
-  });
-  const [durationType, setDurationType] = useState<"weeks" | "date" | "auto">(
-    "weeks",
-  );
+  const [start, setStart] = useState(() => addDays(startOfToday(), 1));
+  const [duration, setDuration] = useState<Duration>("weeks");
   const [weeks, setWeeks] = useState(8);
-  const [targetDate, setTargetDate] = useState(() => {
-    const future = new Date();
-    future.setDate(future.getDate() + 84);
-    return future;
-  });
+  const [race, setRace] = useState(() =>
+    addDays(startOfToday(), DEFAULT_RACE_WEEKS * 7),
+  );
 
-  const [showDatePicker, setShowDatePicker] = useState<
-    "start" | "target" | null
-  >(null);
-  const inputRef = useRef<TextInput>(null);
-
-  useEffect(() => {
-    if (selectedGoal === "custom" && inputRef.current) {
-      setTimeout(() => inputRef.current?.focus(), 100);
-    }
-  }, [selectedGoal]);
-
-  const getGoalLabel = () => {
-    if (selectedGoal === "custom") return customGoal || "Özel Hedef";
-    return GOALS.find((g) => g.id === selectedGoal)?.label || "";
-  };
-
-  const formatDate = (date: Date) => {
-    return date.toLocaleDateString("tr-TR", {
+  const shortDate = (d: Date) =>
+    new Intl.DateTimeFormat(intlLocale(), {
       day: "numeric",
       month: "long",
-      year: "numeric",
-    });
+    }).format(d);
+
+  const goalText = () => {
+    if (goal === "custom") return customGoal.trim();
+    const g = GOALS.find((x) => x.id === goal);
+    return g ? t(`questions.${g.label}`) : "";
   };
 
-  const getMaxStartDate = () => {
-    const maxDate = new Date();
-    maxDate.setDate(maxDate.getDate() + MAX_START_DAYS);
-    return maxDate;
+  const canContinue =
+    step !== 1 ||
+    (!!goal && (goal !== "custom" || customGoal.trim().length > 2));
+
+  const changeStart = (d: Date) => {
+    setStart(d);
+    // Yarış başlangıçtan en az MIN_WEEKS sonra kalsın
+    if (race < addDays(d, MIN_WEEKS * 7))
+      setRace(addDays(d, DEFAULT_RACE_WEEKS * 7));
   };
 
-  const getMaxTargetDate = () => {
-    const maxDate = new Date(startDate);
-    maxDate.setDate(maxDate.getDate() + MAX_WEEKS * 7);
-    return maxDate;
-  };
-
-  const canProceed = () => {
-    if (step === 1)
-      return (
-        selectedGoal &&
-        (selectedGoal !== "custom" || customGoal.trim().length > 2)
-      );
-    return true;
-  };
-
-  const handleNext = () => {
-    if (step < 3) {
-      setStep(step + 1);
-    } else {
-      handleSubmit();
-    }
-  };
-
-  const handleSubmit = () => {
-    const formattedStart = startDate.toISOString().split("T")[0];
-    const formattedTarget = targetDate.toISOString().split("T")[0];
-
-    let finalValue = "";
-    let finalMode: "duration" | "race_date" | "ai_decide" = "duration";
-
-    if (durationType === "weeks") {
-      finalValue = String(weeks);
-      finalMode = "duration";
-    } else if (durationType === "date") {
-      finalValue = formattedTarget;
-      finalMode = "race_date";
-    } else {
-      finalValue = "auto";
-      finalMode = "ai_decide";
-    }
-
-    onSubmit({
-      goal: getGoalLabel(),
-      mode: finalMode,
-      value: finalValue,
-      start_date: formattedStart,
-    });
-  };
-
-  const onDateChange = (event: any, selectedDate?: Date) => {
-    if (Platform.OS === "android") {
-      setShowDatePicker(null);
-    }
-    if (selectedDate) {
-      if (showDatePicker === "start") {
-        setStartDate(selectedDate);
-        if (durationType === "date") {
-          const newTarget = new Date(selectedDate);
-          newTarget.setDate(newTarget.getDate() + 84);
-          setTargetDate(newTarget);
-        }
-      }
-      if (showDatePicker === "target") setTargetDate(selectedDate);
-    }
-  };
-
-  if (submitted) {
+  const submit = () => {
+    const g = GOALS.find((x) => x.id === goal)!;
+    const serverGoal = goal === "custom" ? customGoal.trim() : g.serverLabel;
+    const mode =
+      duration === "weeks"
+        ? "duration"
+        : duration === "date"
+          ? "race_date"
+          : "ai_decide";
+    const value =
+      duration === "weeks"
+        ? String(weeks)
+        : duration === "date"
+          ? toDateKey(race)
+          : "auto";
     const durationText =
-      durationType === "weeks"
-        ? `${weeks} Hafta`
-        : durationType === "date"
-          ? `${formatDate(targetDate)}'e kadar`
-          : "Spark belirleyecek ✨";
-
-    return (
-      <View style={styles.submittedCard}>
-        <View style={styles.submittedIcon}>
-          <Ionicons name="checkmark-circle" size={20} color={colors.accent} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.submittedTitle}>{getGoalLabel()}</Text>
-          <Text style={styles.submittedSubtitle}>
-            {formatDate(startDate)} • {durationText}
-          </Text>
-        </View>
-      </View>
+      duration === "weeks"
+        ? t("questions.weeksValue", { count: weeks })
+        : duration === "date"
+          ? t("questions.untilDate", { date: shortDate(race) })
+          : t("questions.coachPicks");
+    onSubmit(
+      { goal: serverGoal, mode, value, start_date: toDateKey(start) },
+      t("questions.setupSummary", {
+        goal: goalText(),
+        start: shortDate(start),
+        duration: durationText,
+      }),
     );
-  }
-
-  const StepIndicator = () => (
-    <View style={styles.stepContainer}>
-      {[1, 2, 3].map((num) => (
-        <View key={num} style={styles.stepWrapper}>
-          <View
-            style={[
-              styles.stepDot,
-              step >= num && styles.stepDotActive,
-              step === num && styles.stepDotCurrent,
-            ]}
-          >
-            <Text
-              style={[
-                styles.stepNumber,
-                step >= num && styles.stepNumberActive,
-              ]}
-            >
-              {num}
-            </Text>
-          </View>
-          {num < 3 && (
-            <View
-              style={[styles.stepLine, step > num && styles.stepLineActive]}
-            />
-          )}
-        </View>
-      ))}
-    </View>
-  );
-
-  const renderStep = () => {
-    if (step === 1) {
-      return (
-        <View style={styles.stepContent}>
-          <Text style={styles.stepTitle}>🎯 Hedefini Seç</Text>
-          <Text style={styles.stepSubtitle}>Ne için koşmak istiyorsun?</Text>
-
-          <View style={styles.goalsList}>
-            {GOALS.map((goal) => {
-              const isSelected = selectedGoal === goal.id;
-              return (
-                <TouchableOpacity
-                  key={goal.id}
-                  style={[styles.goalRow, isSelected && styles.goalRowActive]}
-                  onPress={() => setSelectedGoal(goal.id)}
-                >
-                  <View style={styles.goalLeft}>
-                    <View
-                      style={[
-                        styles.goalIconBox,
-                        isSelected && { backgroundColor: goal.color + "30" },
-                      ]}
-                    >
-                      <Text style={styles.goalEmoji}>{goal.emoji}</Text>
-                    </View>
-                    <View>
-                      <Text
-                        style={[
-                          styles.goalTitle,
-                          isSelected && styles.goalTitleActive,
-                        ]}
-                      >
-                        {goal.label}
-                      </Text>
-                      <Text style={styles.goalSubtitle}>{goal.shortLabel}</Text>
-                    </View>
-                  </View>
-                  <View
-                    style={[
-                      styles.radioOuter,
-                      isSelected && styles.radioOuterActive,
-                    ]}
-                  >
-                    {isSelected && <View style={styles.radioInner} />}
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          {selectedGoal === "custom" && (
-            <View style={styles.customInput}>
-              <Ionicons name="create-outline" size={20} color={colors.accent} />
-              <TextInput
-                ref={inputRef}
-                style={styles.customTextInput}
-                value={customGoal}
-                onChangeText={setCustomGoal}
-                placeholder="Hedefini buraya yaz..."
-                placeholderTextColor={colors.text.secondary}
-                autoCapitalize="sentences"
-              />
-            </View>
-          )}
-        </View>
-      );
-    }
-
-    if (step === 2) {
-      return (
-        <View style={styles.stepContent}>
-          <Text style={styles.stepTitle}>📅 Başlangıç Tarihi</Text>
-          <Text style={styles.stepSubtitle}>Ne zaman başlamak istersin?</Text>
-
-          <View style={styles.quickDates}>
-            <TouchableOpacity
-              style={styles.quickDateBtn}
-              onPress={() => setStartDate(new Date())}
-            >
-              <Text style={styles.quickDateText}>Bugün</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.quickDateBtn}
-              onPress={() => {
-                const tomorrow = new Date();
-                tomorrow.setDate(tomorrow.getDate() + 1);
-                setStartDate(tomorrow);
-              }}
-            >
-              <Text style={styles.quickDateText}>Yarın</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.quickDateBtn}
-              onPress={() => {
-                const nextMonday = new Date();
-                const day = nextMonday.getDay();
-                const diff = nextMonday.getDate() - day + (day === 0 ? 1 : 8);
-                setStartDate(new Date(nextMonday.setDate(diff)));
-              }}
-            >
-              <Text style={styles.quickDateText}>Gelecek Pzt</Text>
-            </TouchableOpacity>
-          </View>
-
-          <Pressable
-            style={styles.dateCard}
-            onPress={() => setShowDatePicker("start")}
-          >
-            <Ionicons
-              name="calendar"
-              size={20}
-              color={colors.accent}
-              style={{ marginBottom: 6 }}
-            />
-            <Text style={styles.dateCardDate}>{formatDate(startDate)}</Text>
-            <Text style={styles.dateCardLabel}>Tıklayarak değiştir</Text>
-          </Pressable>
-        </View>
-      );
-    }
-
-    if (step === 3) {
-      return (
-        <View style={styles.stepContent}>
-          <Text style={styles.stepTitle}>⏱️ Program Süresi</Text>
-          <Text style={styles.stepSubtitle}>Ne kadar sürmeli?</Text>
-
-          <View style={styles.durationTabs}>
-            <TouchableOpacity
-              style={[
-                styles.durationTab,
-                durationType === "weeks" && styles.durationTabActive,
-              ]}
-              onPress={() => setDurationType("weeks")}
-            >
-              <Text
-                style={[
-                  styles.durationTabText,
-                  durationType === "weeks" && styles.durationTabTextActive,
-                ]}
-              >
-                Hafta Seç
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.durationTab,
-                durationType === "date" && styles.durationTabActive,
-              ]}
-              onPress={() => setDurationType("date")}
-            >
-              <Text
-                style={[
-                  styles.durationTabText,
-                  durationType === "date" && styles.durationTabTextActive,
-                ]}
-              >
-                Tarih Seç
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.durationTab,
-                durationType === "auto" && styles.durationTabActive,
-              ]}
-              onPress={() => setDurationType("auto")}
-            >
-              <Ionicons
-                name="sparkles"
-                size={14}
-                color={
-                  durationType === "auto"
-                    ? colors.accent
-                    : colors.text.secondary
-                }
-                style={{ marginRight: 4 }}
-              />
-              <Text
-                style={[
-                  styles.durationTabText,
-                  durationType === "auto" && styles.durationTabTextActive,
-                ]}
-              >
-                Otomatik
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {durationType === "weeks" && (
-            <View style={styles.weekSelector}>
-              <TouchableOpacity
-                style={styles.weekButton}
-                onPress={() => setWeeks(Math.max(MIN_WEEKS, weeks - 1))}
-              >
-                <Ionicons
-                  name="remove"
-                  size={28}
-                  color={colors.text.secondary}
-                />
-              </TouchableOpacity>
-              <View style={styles.weekDisplay}>
-                <Text style={styles.weekNumber}>{weeks}</Text>
-                <Text style={styles.weekLabel}>HAFTA</Text>
-              </View>
-              <TouchableOpacity
-                style={styles.weekButton}
-                onPress={() => setWeeks(Math.min(MAX_WEEKS, weeks + 1))}
-              >
-                <Ionicons name="add" size={28} color={colors.accent} />
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {durationType === "date" && (
-            <Pressable
-              style={styles.dateCard}
-              onPress={() => setShowDatePicker("target")}
-            >
-              <Ionicons
-                name="flag"
-                size={20}
-                color={colors.accent}
-                style={{ marginBottom: 6 }}
-              />
-              <Text style={styles.dateCardDate}>{formatDate(targetDate)}</Text>
-              <Text style={styles.dateCardLabel}>Hedef tarih</Text>
-            </Pressable>
-          )}
-
-          {durationType === "auto" && (
-            <View style={styles.autoInfo}>
-              <Ionicons
-                name="sparkles-outline"
-                size={32}
-                color={colors.accent}
-                style={{ marginBottom: 8 }}
-              />
-              <Text style={styles.autoText}>
-                Spark, hedefine ve profiline göre ideal program süresini
-                belirleyecek!
-              </Text>
-            </View>
-          )}
-
-          <View style={styles.infoBox}>
-            <Ionicons
-              name="information-circle-outline"
-              size={14}
-              color={colors.accent}
-            />
-            <Text style={styles.infoText}>
-              Kısa süreli programlar daha yoğun antrenman gerektirir
-            </Text>
-          </View>
-        </View>
-      );
-    }
   };
+
+  const titles = [
+    t("questions.goalTitle"),
+    t("questions.startTitle"),
+    t("questions.durationTitle"),
+  ];
+
+  const quickStarts = [
+    { label: t("questions.today"), date: startOfToday() },
+    { label: t("questions.tomorrow"), date: addDays(startOfToday(), 1) },
+    { label: t("questions.nextMonday"), date: nextMonday() },
+  ];
 
   return (
-    <View style={styles.container}>
-      <StepIndicator />
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {renderStep()}
-      </ScrollView>
-
-      <View style={styles.footer}>
-        {step > 1 && (
-          <TouchableOpacity
-            style={styles.backButton}
-            onPress={() => setStep(step - 1)}
-          >
-            <Ionicons
-              name="arrow-back"
-              size={20}
-              color={colors.text.secondary}
+    <QuestionCard
+      title={titles[step - 1]}
+      step={t("questions.step", { step, total: STEPS })}
+      footer={
+        <>
+          {step > 1 ? (
+            <Button
+              kind="secondary"
+              label={t("questions.back")}
+              onPress={() => setStep(step - 1)}
+              style={styles.back}
             />
-            <Text style={styles.backButtonText}>Geri</Text>
-          </TouchableOpacity>
-        )}
-        <TouchableOpacity
-          style={[
-            styles.nextButton,
-            !canProceed() && styles.nextButtonDisabled,
-            step === 1 && { flex: 1 },
-          ]}
-          onPress={handleNext}
-          disabled={!canProceed()}
-        >
-          <Text style={styles.nextButtonText}>
-            {step === 3 ? "Tamamla" : "Devam"}
-          </Text>
-          <Ionicons
-            name="arrow-forward"
-            size={20}
-            color={colors.text.inverse}
+          ) : null}
+          <Button
+            label={step < STEPS ? t("questions.continue") : t("questions.done")}
+            icon={step < STEPS ? undefined : "checkmark"}
+            onPress={() => (step < STEPS ? setStep(step + 1) : submit())}
+            disabled={!canContinue}
+            style={styles.grow}
           />
-        </TouchableOpacity>
-      </View>
-
-      {Platform.OS === "ios" && showDatePicker ? (
-        <Modal visible transparent animationType="slide">
-          <Pressable
-            style={styles.modalOverlay}
-            onPress={() => setShowDatePicker(null)}
-          >
-            <Pressable
-              style={styles.modalContent}
-              onPress={(e) => e.stopPropagation()}
-            >
-              <View style={styles.modalHeader}>
-                <TouchableOpacity onPress={() => setShowDatePicker(null)}>
-                  <Text style={styles.modalCancel}>Kapat</Text>
-                </TouchableOpacity>
-                <Text style={styles.modalTitle}>Tarih Seç</Text>
-                <TouchableOpacity onPress={() => setShowDatePicker(null)}>
-                  <Text style={styles.modalDone}>Tamam</Text>
-                </TouchableOpacity>
-              </View>
-              <DateTimePicker
-                value={showDatePicker === "start" ? startDate : targetDate}
-                mode="date"
-                display="spinner"
-                onChange={onDateChange}
-                minimumDate={new Date()}
-                maximumDate={
-                  showDatePicker === "start"
-                    ? getMaxStartDate()
-                    : getMaxTargetDate()
-                }
-                themeVariant={isDark ? "dark" : "light"}
-                textColor={colors.text.primary}
+        </>
+      }
+    >
+      {step === 1 ? (
+        <StepFade id="goal">
+          <RowGroup>
+            {GOALS.map((g) => (
+              <ChoiceRow
+                key={g.id}
+                label={t(`questions.${g.label}`)}
+                detail={g.detail ? t(`questions.${g.detail}`) : undefined}
+                selected={goal === g.id}
+                onPress={() => setGoal(g.id)}
               />
-            </Pressable>
-          </Pressable>
-        </Modal>
-      ) : (
-        showDatePicker && (
-          <DateTimePicker
-            value={showDatePicker === "start" ? startDate : targetDate}
-            mode="date"
-            display="default"
-            onChange={onDateChange}
-            minimumDate={new Date()}
-            maximumDate={
-              showDatePicker === "start"
-                ? getMaxStartDate()
-                : getMaxTargetDate()
+            ))}
+          </RowGroup>
+          {goal === "custom" ? (
+            <TextInput
+              value={customGoal}
+              onChangeText={setCustomGoal}
+              placeholder={t("questions.goalCustomPlaceholder")}
+              placeholderTextColor={colors.text.secondary}
+              selectionColor={colors.accent}
+              keyboardAppearance={isDark ? "dark" : "light"}
+              autoFocus
+              autoCapitalize="sentences"
+              returnKeyType="done"
+              style={styles.input}
+              accessibilityLabel={t("questions.goalCustom")}
+            />
+          ) : null}
+        </StepFade>
+      ) : null}
+
+      {step === 2 ? (
+        <StepFade id="start">
+          <View style={styles.chips} accessibilityRole="radiogroup">
+            {quickStarts.map((q) => (
+              <Chip
+                key={q.label}
+                label={q.label}
+                selected={sameDay(start, q.date)}
+                onPress={() => changeStart(q.date)}
+              />
+            ))}
+          </View>
+          <RowGroup>
+            <DateRow
+              label={t("questions.startDate")}
+              value={start}
+              onChange={changeStart}
+              minimumDate={startOfToday()}
+              maximumDate={addDays(startOfToday(), MAX_START_DAYS)}
+            />
+          </RowGroup>
+        </StepFade>
+      ) : null}
+
+      {step === 3 ? (
+        <StepFade id="duration">
+          <SegmentedControl
+            values={[
+              t("questions.byWeeks"),
+              t("questions.byDate"),
+              t("questions.byCoach"),
+            ]}
+            selectedIndex={["weeks", "date", "auto"].indexOf(duration)}
+            onChange={(e) =>
+              setDuration(
+                (["weeks", "date", "auto"] as Duration[])[
+                  e.nativeEvent.selectedSegmentIndex
+                ],
+              )
             }
+            appearance={isDark ? "dark" : "light"}
           />
-        )
-      )}
-    </View>
+
+          {duration === "weeks" ? (
+            <View style={styles.stepper}>
+              <RoundButton
+                symbol="minus"
+                label={t("questions.fewerWeeks")}
+                disabled={weeks <= MIN_WEEKS}
+                onPress={() => setWeeks((w) => Math.max(MIN_WEEKS, w - 1))}
+              />
+              <View
+                style={styles.weeks}
+                accessible
+                accessibilityRole="adjustable"
+                accessibilityLabel={t("questions.byWeeks")}
+                accessibilityValue={{
+                  text: t("questions.weeksValue", { count: weeks }),
+                }}
+                accessibilityActions={[
+                  { name: "increment" },
+                  { name: "decrement" },
+                ]}
+                onAccessibilityAction={(e) =>
+                  setWeeks((w) =>
+                    e.nativeEvent.actionName === "increment"
+                      ? Math.min(MAX_WEEKS, w + 1)
+                      : Math.max(MIN_WEEKS, w - 1),
+                  )
+                }
+              >
+                <AppText variant="display">{weeks}</AppText>
+                <AppText variant="subhead" color={colors.text.secondary}>
+                  {t("plans.weeksUnit")}
+                </AppText>
+              </View>
+              <RoundButton
+                symbol="plus"
+                label={t("questions.moreWeeks")}
+                disabled={weeks >= MAX_WEEKS}
+                onPress={() => setWeeks((w) => Math.min(MAX_WEEKS, w + 1))}
+              />
+            </View>
+          ) : null}
+
+          {duration === "date" ? (
+            <RowGroup>
+              <DateRow
+                label={t("questions.raceDate")}
+                value={race}
+                onChange={setRace}
+                minimumDate={addDays(start, MIN_WEEKS * 7)}
+                maximumDate={addDays(start, MAX_WEEKS * 7)}
+              />
+            </RowGroup>
+          ) : null}
+
+          {duration === "auto" ? (
+            <AppText variant="body">{t("questions.coachDecides")}</AppText>
+          ) : (
+            <AppText variant="footnote" color={colors.text.secondary}>
+              {t("questions.shortPlanNote")}
+            </AppText>
+          )}
+        </StepFade>
+      ) : null}
+    </QuestionCard>
   );
 };
 
-const makeStyles = (t: Theme) => {
-  const c = t.colors;
-  return {
-    container: {
-      width: "100%" as const,
-      backgroundColor: c.surface,
-      borderRadius: 16,
-      padding: 16,
-      minHeight: 360,
-    },
-    stepContainer: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-      marginBottom: 16,
-    },
-    stepWrapper: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-    },
-    stepDot: {
-      width: 28,
-      height: 28,
-      borderRadius: 14,
-      backgroundColor: c.surfaceVariant,
-      justifyContent: "center" as const,
-      alignItems: "center" as const,
-      borderWidth: 2,
-      borderColor: c.border,
-    },
-    stepDotActive: {
-      borderColor: c.accent,
-    },
-    stepDotCurrent: {
-      backgroundColor: c.accent,
-    },
-    stepNumber: {
-      fontSize: 12,
-      fontWeight: "700" as const,
-      color: c.text.secondary,
-    },
-    stepNumberActive: {
-      color: c.text.inverse,
-    },
-    stepLine: {
-      width: 32,
-      height: 2,
-      backgroundColor: c.border,
-      marginHorizontal: 6,
-    },
-    stepLineActive: {
-      backgroundColor: c.accent,
-    },
-    scrollView: {
-      flex: 1,
-    },
-    scrollContent: {
-      paddingBottom: 16,
-    },
-    stepContent: {
-      flex: 1,
-    },
-    stepTitle: {
-      fontSize: 17,
-      fontWeight: "700" as const,
-      color: c.text.primary,
-      marginBottom: 4,
-    },
-    stepSubtitle: {
-      fontSize: 13,
-      color: c.text.secondary,
-      marginBottom: 16,
-    },
+function RoundButton({
+  symbol,
+  label,
+  disabled,
+  onPress,
+}: {
+  symbol: "minus" | "plus";
+  label: string;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      style={({ pressed }) => [
+        styles.round,
+        pressed && styles.roundPressed,
+        disabled && styles.roundOff,
+      ]}
+    >
+      <SymbolView
+        name={symbol}
+        size={20}
+        weight="semibold"
+        tintColor={colors.text.primary}
+      />
+    </Pressable>
+  );
+}
 
-    // Liste Tarzı Hedef Seçimi
-    goalsList: {
-      gap: 8,
+const makeStyles = (t: Theme) =>
+  StyleSheet.create({
+    grow: { flex: 1 },
+    back: { flex: 0, paddingHorizontal: t.space.xl },
+    chips: { flexDirection: "row", flexWrap: "wrap", gap: t.space.sm },
+    input: {
+      ...t.type.body,
+      color: t.colors.text.primary,
+      backgroundColor: t.colors.surfaceVariant,
+      borderRadius: t.radius.md,
+      paddingHorizontal: t.space.lg,
+      paddingVertical: t.space.md,
+      minHeight: t.layout.minTouch + t.space.xs,
     },
-    goalRow: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "space-between" as const,
-      backgroundColor: c.surfaceVariant,
-      borderRadius: 12,
-      padding: 10,
-      borderWidth: 2,
-      borderColor: c.border,
+    stepper: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingVertical: t.space.sm,
     },
-    goalRowActive: {
-      borderColor: c.accent,
-      backgroundColor: c.accent + "10",
+    weeks: { alignItems: "center", gap: t.space.xxs },
+    round: {
+      width: t.layout.minTouch + t.space.xs,
+      height: t.layout.minTouch + t.space.xs,
+      borderRadius: t.radius.pill,
+      backgroundColor: t.colors.surfaceVariant,
+      alignItems: "center",
+      justifyContent: "center",
     },
-    goalLeft: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 10,
-    },
-    goalIconBox: {
-      width: 38,
-      height: 38,
-      borderRadius: 10,
-      backgroundColor: c.surface,
-      justifyContent: "center" as const,
-      alignItems: "center" as const,
-    },
-    goalEmoji: {
-      fontSize: 20,
-    },
-    goalTitle: {
-      fontSize: 14,
-      fontWeight: "600" as const,
-      color: c.text.secondary,
-      marginBottom: 1,
-    },
-    goalTitleActive: {
-      color: c.text.primary,
-    },
-    goalSubtitle: {
-      fontSize: 11,
-      color: c.text.secondary,
-    },
-    radioOuter: {
-      width: 20,
-      height: 20,
-      borderRadius: 10,
-      borderWidth: 2,
-      borderColor: c.border,
-      justifyContent: "center" as const,
-      alignItems: "center" as const,
-    },
-    radioOuterActive: {
-      borderColor: c.accent,
-    },
-    radioInner: {
-      width: 10,
-      height: 10,
-      borderRadius: 5,
-      backgroundColor: c.accent,
-    },
-
-    customInput: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 10,
-      marginTop: 10,
-      backgroundColor: c.surfaceVariant,
-      borderRadius: 10,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      borderWidth: 2,
-      borderColor: c.accent,
-    },
-    customTextInput: {
-      flex: 1,
-      color: c.text.primary,
-      fontSize: 14,
-    },
-    quickDates: {
-      flexDirection: "row" as const,
-      gap: 10,
-      marginBottom: 12,
-    },
-    quickDateBtn: {
-      flex: 1,
-      backgroundColor: c.surfaceVariant,
-      paddingVertical: 10,
-      borderRadius: 10,
-      alignItems: "center" as const,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    quickDateText: {
-      color: c.accent,
-      fontSize: 12,
-      fontWeight: "600" as const,
-    },
-    dateCard: {
-      backgroundColor: c.surfaceVariant,
-      borderRadius: 14,
-      paddingVertical: 18,
-      alignItems: "center" as const,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    dateCardDate: {
-      fontSize: 16,
-      fontWeight: "700" as const,
-      color: c.text.primary,
-      marginBottom: 2,
-    },
-    dateCardLabel: {
-      fontSize: 11,
-      color: c.text.secondary,
-    },
-    durationTabs: {
-      flexDirection: "row" as const,
-      backgroundColor: c.surfaceVariant,
-      borderRadius: 10,
-      padding: 3,
-      marginBottom: 16,
-    },
-    durationTab: {
-      flex: 1,
-      flexDirection: "row" as const,
-      paddingVertical: 8,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-      borderRadius: 7,
-    },
-    durationTabActive: {
-      backgroundColor: c.surface,
-    },
-    durationTabText: {
-      fontSize: 12,
-      fontWeight: "600" as const,
-      color: c.text.secondary,
-    },
-    durationTabTextActive: {
-      color: c.accent,
-    },
-    weekSelector: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-      gap: 20,
-      paddingVertical: 16,
-    },
-    weekButton: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      backgroundColor: c.surfaceVariant,
-      justifyContent: "center" as const,
-      alignItems: "center" as const,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    weekDisplay: {
-      alignItems: "center" as const,
-      minWidth: 80,
-    },
-    weekNumber: {
-      fontSize: 40,
-      fontWeight: "700" as const,
-      color: c.text.primary,
-    },
-    weekLabel: {
-      fontSize: 12,
-      fontWeight: "700" as const,
-      color: c.accent,
-      letterSpacing: 2,
-      marginTop: 2,
-    },
-    autoInfo: {
-      alignItems: "center" as const,
-      paddingVertical: 24,
-    },
-    autoText: {
-      fontSize: 13,
-      color: c.text.primary,
-      textAlign: "center" as const,
-      lineHeight: 18,
-      paddingHorizontal: 16,
-    },
-    infoBox: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      backgroundColor: c.warning + "1A",
-      paddingVertical: 10,
-      paddingHorizontal: 12,
-      borderRadius: 10,
-      gap: 8,
-      marginTop: 12,
-      borderWidth: 1,
-      borderColor: c.warning + "33",
-    },
-    infoText: {
-      flex: 1,
-      fontSize: 11,
-      color: c.text.primary,
-      lineHeight: 15,
-    },
-    footer: {
-      flexDirection: "row" as const,
-      gap: 10,
-      paddingTop: 12,
-      borderTopWidth: 1,
-      borderTopColor: c.border,
-    },
-    backButton: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 6,
-      paddingVertical: 12,
-      paddingHorizontal: 16,
-      borderRadius: 10,
-      backgroundColor: c.surfaceVariant,
-    },
-    backButtonText: {
-      fontSize: 14,
-      fontWeight: "600" as const,
-      color: c.text.secondary,
-    },
-    nextButton: {
-      flex: 1,
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-      gap: 6,
-      paddingVertical: 12,
-      borderRadius: 10,
-      backgroundColor: c.accent,
-    },
-    nextButtonDisabled: {
-      opacity: 0.5,
-    },
-    nextButtonText: {
-      fontSize: 14,
-      fontWeight: "700" as const,
-      color: c.text.inverse,
-    },
-    submittedCard: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      backgroundColor: c.surfaceVariant,
-      padding: 12,
-      borderRadius: 12,
-      gap: 10,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    submittedIcon: {
-      width: 34,
-      height: 34,
-      borderRadius: 17,
-      backgroundColor: c.accent + "20",
-      justifyContent: "center" as const,
-      alignItems: "center" as const,
-    },
-    submittedTitle: {
-      fontSize: 14,
-      fontWeight: "700" as const,
-      color: c.text.primary,
-      marginBottom: 2,
-    },
-    submittedSubtitle: {
-      fontSize: 12,
-      color: c.text.secondary,
-    },
-    modalOverlay: {
-      flex: 1,
-      backgroundColor: c.overlay,
-      justifyContent: "flex-end" as const,
-    },
-    modalContent: {
-      backgroundColor: c.surface,
-      borderTopLeftRadius: 20,
-      borderTopRightRadius: 20,
-      paddingBottom: 20,
-    },
-    modalHeader: {
-      flexDirection: "row" as const,
-      justifyContent: "space-between" as const,
-      alignItems: "center" as const,
-      padding: 16,
-      borderBottomWidth: 1,
-      borderBottomColor: c.border,
-    },
-    modalTitle: {
-      fontSize: 16,
-      fontWeight: "600" as const,
-      color: c.text.primary,
-    },
-    modalCancel: {
-      fontSize: 15,
-      color: c.text.secondary,
-    },
-    modalDone: {
-      fontSize: 15,
-      fontWeight: "600" as const,
-      color: c.accent,
-    },
-  } as const;
-};
+    roundPressed: { backgroundColor: t.colors.borderStrong },
+    roundOff: { opacity: 0.45 },
+  });
