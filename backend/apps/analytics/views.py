@@ -55,8 +55,12 @@ class StatsChartsView(APIView):
         period = request.query_params.get('period', 'week')
         today = timezone.now().date()
 
+        # 'year' v2 uygulamasının İstatistikler ekranı için (ısı haritası); 'week' ve varsayılan
+        # 30 gün yayındaki v1 uygulamasıyla aynı kalır.
         if period == 'week':
             start_date = today - timedelta(days=6)
+        elif period == 'year':
+            start_date = today - timedelta(days=364)
         else:
             start_date = today - timedelta(days=29)
 
@@ -69,18 +73,24 @@ class StatsChartsView(APIView):
         for res in results:
             date_key = str(res['completed_at'].date())
             if date_key not in data_map:
-                data_map[date_key] = {'dist': 0.0, 'dur': 0}
+                data_map[date_key] = {'dist': 0.0, 'dur': 0, 'count': 0}
             data_map[date_key]['dist'] += res['actual_distance']
             data_map[date_key]['dur'] += res['actual_duration']
+            data_map[date_key]['count'] += 1
 
         labels = []
         distances = []
         paces = []
+        # Eklenen alanlar (v2): eski istemciler bilmediği alanları yok sayar
+        dates = []
+        durations = []
+        counts = []
 
         current = start_date
         while current <= today:
             d_str = str(current)
             labels.append(current.strftime("%d/%m"))
+            dates.append(d_str)
 
             if d_str in data_map:
                 val = data_map[d_str]
@@ -88,16 +98,23 @@ class StatsChartsView(APIView):
                 dur = val['dur']
                 distances.append(round(dist, 1))
                 paces.append(round(dur / dist, 2) if dist > 0 else 0.0)
+                durations.append(dur)
+                counts.append(val['count'])
             else:
                 distances.append(0.0)
                 paces.append(0.0)
+                durations.append(0)
+                counts.append(0)
 
             current += timedelta(days=1)
 
         return Response({
             "labels": labels,
             "datasets": [{"data": distances}],
-            "pace_data": paces
+            "pace_data": paces,
+            "dates": dates,
+            "durations": durations,
+            "counts": counts,
         })
 
 
