@@ -15,6 +15,7 @@ import {
   Alert,
   FlatList,
   KeyboardAvoidingView,
+  type ScrollView,
   LayoutAnimation,
   StyleSheet,
   TextInput,
@@ -120,7 +121,11 @@ export default function PlansScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const reducedMotion = useReducedMotion();
-  const { prefill } = useLocalSearchParams<{ prefill?: string }>();
+  // ?prefill=… girişi doldurur; ?history=1 geçmiş yığınını dokunuşla aynı yoldan açar
+  const { prefill, history } = useLocalSearchParams<{
+    prefill?: string;
+    history?: string;
+  }>();
 
   const [programs, setPrograms] = useState<Program[]>([]);
   const [load, setLoad] = useState<"loading" | "ready" | "error">("loading");
@@ -135,6 +140,8 @@ export default function PlansScreen() {
   const planAnchorRef = useRef<View>(null);
   /** Açılışta zaten var olan satırlar canlandırılmaz (saklanan sohbet geri gelirken). */
   const initialKeys = useRef<Set<string> | null>(null);
+  /** Geçmiş yığını açıldı: içerik boyu değişince en üste kaydırılacak */
+  const scrollToTopPending = useRef(false);
 
   const todayKey = toDateKey(new Date());
 
@@ -188,6 +195,14 @@ export default function PlansScreen() {
     router.setParams({ prefill: undefined });
   }, [prefill, router]);
 
+  useEffect(() => {
+    if (history !== "1" || load !== "ready" || !chat.loaded) return;
+    router.setParams({ history: undefined });
+    if (!historyOpen) toggleHistory();
+    // toggleHistory her çizimde yeni; yalnızca bağlantı gelince çalışsın
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [history, load, chat.loaded]);
+
   // ─── Eylemler ────────────────────────────────────────────
   const openPremium = () =>
     router.push({
@@ -233,19 +248,46 @@ export default function PlansScreen() {
         ),
       );
     }
-    setHistoryOpen((o) => !o);
+    const opening = !historyOpen;
+    setHistoryOpen(opening);
+    // Ters listede yığın yukarı doğru büyür ve başlığı ekranın üstünden taşar:
+    // açılınca listenin görünen üstüne (ters listede "son") kaydırılır, başlık ve
+    // bütün eski planlar görünür. Liste yeni boyunu bildirince (onContentSizeChange).
+    scrollToTopPending.current = opening;
   };
 
+  const openDetails = (p: Program) =>
+    router.push({
+      pathname: "/(protected)/(tabs)/plans/plan_details",
+      params: {
+        planId: p.id,
+        // Aktif planın kendisi açılıyorsa "şu anki plan arşive kalkar" uyarısı gerekmez
+        activeTitle: active && active.id !== p.id ? active.title : "",
+      },
+    });
+
   const openPlan = (p: Program) => {
-    if (p.status === "active") {
-      // Aktif planın tam görünümü Takvim: planın şekli ve ay
-      router.navigate("/(protected)/(tabs)/calendar");
-    } else {
-      router.push({
-        pathname: "/(protected)/(tabs)/plans/plan_details",
-        params: { planId: p.id, activeTitle: active?.title ?? "" },
-      });
+    if (p.status !== "active") {
+      openDetails(p);
+      return;
     }
+    // Aktif plan: Takvim'de mi (günler ve ay), detayda mı (özet ve haftalar) görülsün, sorulur
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: p.title,
+        options: [
+          t("plans.showInCalendar"),
+          t("plans.showDetails"),
+          t("common.cancel"),
+        ],
+        cancelButtonIndex: 2,
+        userInterfaceStyle: theme.name,
+      },
+      (index) => {
+        if (index === 0) router.navigate("/(protected)/(tabs)/calendar");
+        if (index === 1) openDetails(p);
+      },
+    );
   };
 
   const planRequest = async (
@@ -631,6 +673,16 @@ export default function PlansScreen() {
             showsVerticalScrollIndicator={false}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
+            onContentSizeChange={() => {
+              if (!scrollToTopPending.current) return;
+              scrollToTopPending.current = false;
+              // FlatList'in scrollToEnd'i satırların eski boyunu kullanır (açılan yığın
+              // henüz ölçülmedi); yerel ScrollView gerçek içerik boyunu bilir. Ters
+              // listede yerel "son" görünen üsttür.
+              (
+                listRef.current?.getNativeScrollRef() as ScrollView | null
+              )?.scrollToEnd({ animated: !reducedMotion });
+            }}
           />
         )}
 

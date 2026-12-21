@@ -35,7 +35,13 @@ import { PaceSpinner } from "@/components/ui/PaceSpinner";
 import { WORKOUT_SYMBOL } from "@/components/ui/WorkoutTypeMark";
 import { API_URL } from "@/constants/Config";
 import { intlLocale } from "@/i18n";
-import { formatDateRange, isRun, planWeeks, type PlanWeek } from "@/lib/plan";
+import {
+  formatDateRange,
+  isRun,
+  planWeekOf,
+  planWeeks,
+  type PlanWeek,
+} from "@/lib/plan";
 import {
   displayStatus,
   fromDateKey,
@@ -143,6 +149,10 @@ export default function PlanDetailsScreen() {
   const doneKm = weeks.reduce((s, w) => s + w.doneKm, 0);
   const plannedKm = weeks.reduce((s, w) => s + w.plannedKm, 0);
   const doneRuns = runs.filter(isDone).length;
+  const notStarted = !!plan && todayKey < plan.start_date;
+  // Aktif planda bu hafta çubuklarda çerçeveli (Takvim'deki gibi)
+  const currentWeek =
+    plan?.status === "active" ? planWeekOf(plan, todayKey) : null;
 
   // Açılan hafta sabit düğmenin altında kalmasın: satırı düzene oturunca üste kaydırılır
   const scrollRef = useRef<ScrollView>(null);
@@ -219,31 +229,39 @@ export default function PlanDetailsScreen() {
     plan.status === "completed"
       ? t("plans.completedTag")
       : plan.status === "active"
-        ? t("status.scheduled")
+        ? t("planDetail.activeStatus")
         : t("plans.archivedTag");
 
   // ─── Özet ────────────────────────────────────────────────
   const summary = (
     <>
       <View style={styles.numerals}>
-        {[
-          { value: num.format(doneKm), label: t("planDetail.kmRun") },
-          {
-            value: t("planDetail.runsValue", {
-              done: num.format(doneRuns),
-              total: num.format(runs.length),
-            }),
-            label: t("planDetail.runs"),
-          },
-          {
-            // Yanındaki x/y ile aynı kaynaktan; "%91" (TR) / "91%" (EN)
-            value: new Intl.NumberFormat(intlLocale(), {
-              style: "percent",
-              maximumFractionDigits: 0,
-            }).format(runs.length ? doneRuns / runs.length : 0),
-            label: t("planDetail.percent"),
-          },
-        ].map((s) => (
+        {(notStarted
+          ? // Başlamamış planda sıfırlar değil, plan: km, koşu, hafta (Planlama kartıyla aynı)
+            [
+              { value: num.format(plannedKm), label: t("plans.kmPlanned") },
+              { value: num.format(runs.length), label: t("planDetail.runs") },
+              { value: num.format(weeks.length), label: t("plans.weeksUnit") },
+            ]
+          : [
+              { value: num.format(doneKm), label: t("planDetail.kmRun") },
+              {
+                value: t("planDetail.runsValue", {
+                  done: num.format(doneRuns),
+                  total: num.format(runs.length),
+                }),
+                label: t("planDetail.runs"),
+              },
+              {
+                // Yanındaki x/y ile aynı kaynaktan; "%91" (TR) / "91%" (EN)
+                value: new Intl.NumberFormat(intlLocale(), {
+                  style: "percent",
+                  maximumFractionDigits: 0,
+                }).format(runs.length ? doneRuns / runs.length : 0),
+                label: t("planDetail.percent"),
+              },
+            ]
+        ).map((s) => (
           <View key={s.label} style={styles.numeral}>
             <AppText variant="title1" style={styles.heavy}>
               {s.value}
@@ -292,7 +310,9 @@ export default function PlanDetailsScreen() {
                 {t(`workoutType.${type}`)}
               </AppText>
               <AppText variant="headline" style={styles.heavy}>
-                {t("planDetail.runsValue", { done, total: ofType.length })}
+                {notStarted
+                  ? num.format(ofType.length)
+                  : t("planDetail.runsValue", { done, total: ofType.length })}
               </AppText>
               <AppText
                 variant="subhead"
@@ -320,7 +340,7 @@ export default function PlanDetailsScreen() {
             })}
           </AppText>
         </View>
-        <PlanBars weeks={weeks} currentWeek={null} />
+        <PlanBars weeks={weeks} currentWeek={currentWeek} />
       </View>
     </>
   );
@@ -334,7 +354,7 @@ export default function PlanDetailsScreen() {
       <VolumeChart
         weeks={weeks}
         selectedWeek={openWeek ?? 0}
-        currentWeek={null}
+        currentWeek={currentWeek}
         endKey={plan.end_date}
         onSelect={(n) => {
           if (openWeek !== n) toggleWeek(n);

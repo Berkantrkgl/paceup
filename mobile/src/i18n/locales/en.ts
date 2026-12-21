@@ -187,6 +187,7 @@ const en: Messages = {
     error: "Couldn't save. Check your connection and try again.",
   },
   planDetail: {
+    activeStatus: "Active",
     summary: "Summary",
     weeks: "Weeks",
     kmRun: "km run",
@@ -317,6 +318,8 @@ const en: Messages = {
     daysLeft: "days left",
     percentValue: "{{value}}%",
     planA11y: "{{title}}, {{status}}, {{percent}} percent done",
+    showInCalendar: "Show in Calendar",
+    showDetails: "Show plan details",
     openPlan: "Open plan",
     moreA11y: "Plan options",
     activate: "Make active",

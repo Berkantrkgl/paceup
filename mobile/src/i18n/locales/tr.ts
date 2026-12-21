@@ -187,6 +187,7 @@ const tr = {
     error: "Kaydedilemedi. Bağlantını kontrol edip tekrar dene.",
   },
   planDetail: {
+    activeStatus: "Aktif",
     summary: "Özet",
     weeks: "Haftalar",
     kmRun: "km koşuldu",
@@ -315,6 +316,8 @@ const tr = {
     daysLeft: "gün kaldı",
     percentValue: "%{{value}}",
     planA11y: "{{title}}, {{status}}, yüzde {{percent}} tamamlandı",
+    showInCalendar: "Takvimde göster",
+    showDetails: "Plan detayını göster",
     openPlan: "Planı aç",
     moreA11y: "Plan seçenekleri",
     activate: "Aktif yap",
