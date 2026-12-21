@@ -219,12 +219,23 @@ export default function PlansScreen() {
     onPlanMaybeCreated,
   });
 
-  // Ana Sayfa ve Takvim'deki hazır sorular girişi doldurur; gönderen yine kullanıcıdır
+  // Ana Sayfa ve Takvim'deki hazır sorular yeni bir sohbette girişi doldurur; gönderen yine
+  // kullanıcıdır. Açık sohbet varsa sormadan kapanır: zaten Geçmiş'te (kenar çubuğu).
   useEffect(() => {
-    if (!prefill) return;
-    setDraft(prefill);
+    if (!prefill || !chat.loaded) return;
+    const text = prefill;
     router.setParams({ prefill: undefined });
-  }, [prefill, router]);
+    (async () => {
+      if (chat.messages.length > 0) {
+        await chat.startNew();
+        setFreshPlanId(null);
+        setTimeout(fetchChats, 800);
+      }
+      setDraft(text);
+    })();
+    // yalnızca bağlantı gelince (ve sohbet yüklenince)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill, chat.loaded]);
 
   useEffect(() => {
     if (focus !== "1" || load !== "ready" || !chat.loaded) return;
