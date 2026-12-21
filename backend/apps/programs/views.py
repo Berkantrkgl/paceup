@@ -39,6 +39,69 @@ class ProgramViewSet(viewsets.ModelViewSet):
             logger.exception("Program action failed")
             return Response({"error": "Beklenmeyen bir hata oluştu."}, status=500)
 
+    @action(detail=True, methods=['post'])
+    def restart(self, request, pk=None):
+        """
+        Planı seçilen tarihten yeniden başlatır: antrenmanları aynı gün aralığıyla
+        yeni bir programa kopyalar ve onu aktif yapar. Eski plan geçmişte kalır.
+        Gövde: {"start_date": "YYYY-MM-DD"} — planın yeni ilk günü.
+        """
+        source = self.get_object()  # yalnızca kullanıcının kendi planları
+        try:
+            new_start = datetime.datetime.strptime(
+                str(request.data.get('start_date', '')), "%Y-%m-%d"
+            ).date()
+        except ValueError:
+            return Response({"error": "start_date YYYY-MM-DD olmalı"}, status=400)
+
+        # Sunucunun "bugün"ü UTC; Türkiye'de gece yarısından sonra bir gün geride
+        # kalabilir (state.md). Bir günlük pay, yerel "bugün"ü reddetmesin diye.
+        if new_start < timezone.localdate() - timedelta(days=1):
+            return Response({"error": "Başlangıç geçmişte olamaz"}, status=400)
+
+        offset = new_start - source.start_date
+        workouts = list(source.workouts.all())
+        try:
+            with transaction.atomic():
+                Program.objects.filter(user=request.user, status='active').update(status='inactive')
+                copy = Program.objects.create(
+                    user=request.user,
+                    title=source.title,
+                    description=source.description,
+                    goal=source.goal,
+                    start_date=new_start,
+                    end_date=source.end_date + offset,
+                    duration_weeks=source.duration_weeks,
+                    # Gün kayması 7'nin katı değilse koşu günleri de kayar
+                    running_days=sorted({
+                        (w.scheduled_date + offset).weekday()
+                        for w in workouts if w.workout_type != 'rest'
+                    }) or source.running_days,
+                    status='active',
+                )
+                Workout.objects.bulk_create([
+                    Workout(
+                        program=copy,
+                        title=w.title,
+                        description=w.description,
+                        workout_type=w.workout_type,
+                        scheduled_date=w.scheduled_date + offset,
+                        day_of_week=(w.scheduled_date + offset).weekday(),
+                        planned_distance=w.planned_distance,
+                        planned_duration=w.planned_duration,
+                        target_pace_seconds=w.target_pace_seconds,
+                    )
+                    for w in workouts
+                ])
+                copy.total_workouts_count = len(workouts)
+                copy.completed_workouts_count = 0
+                copy.save()
+        except Exception:
+            logger.exception("Program restart failed")
+            return Response({"error": "Beklenmeyen bir hata oluştu."}, status=500)
+
+        return Response(self.get_serializer(copy).data, status=201)
+
     @action(detail=False, methods=['post'], url_path='create_ai_plan')
     def create_ai_plan(self, request):
         data = request.data
